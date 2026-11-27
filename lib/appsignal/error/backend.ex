@@ -1,8 +1,6 @@
 defmodule Appsignal.Error.Backend do
   @moduledoc false
 
-  require Logger
-
   alias Appsignal.Error.Reported
   alias Appsignal.Tracer.Registry
   alias Appsignal.Utils.LoggerHandler
@@ -17,7 +15,10 @@ defmodule Appsignal.Error.Backend do
   def attach do
     case LoggerHandler.add_backend(Appsignal.Error.Backend) do
       {:error, error} ->
-        Logger.warning("Appsignal.Error.Backend not attached to Logger: #{error}")
+        Appsignal.IntegrationLogger.warn(
+          "Appsignal.Error.Backend not attached to Logger: #{error}"
+        )
+
         :error
 
       _ ->

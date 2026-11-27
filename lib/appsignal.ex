@@ -17,8 +17,6 @@ defmodule Appsignal do
 
   use Application
   alias Appsignal.Config
-  require Logger
-
   @doc false
   def start(_type, _args) do
     import Supervisor.Spec, warn: false
@@ -117,7 +115,7 @@ defmodule Appsignal do
   defp initialize_extension do
     case {Config.initialize(), Config.configured_as_active?()} do
       {_, false} ->
-        Logger.info("AppSignal disabled.")
+        Appsignal.IntegrationLogger.info("AppSignal disabled.")
 
       {:ok, true} ->
         Appsignal.IntegrationLogger.debug("AppSignal starting.")
@@ -131,9 +129,10 @@ defmodule Appsignal do
         end
 
       {{:error, :invalid_config}, true} ->
-        Logger.warning(
-          "Warning: No valid AppSignal configuration found, continuing with " <>
-            "AppSignal metrics disabled."
+        Appsignal.IntegrationLogger.warn(
+          "No valid AppSignal configuration found, continuing with " <>
+            "AppSignal metrics disabled.",
+          stderr: true
         )
     end
   end

@@ -32,14 +32,13 @@ defmodule Appsignal.Plug do
 
   defp instrumentation do
     quote do
-      require Logger
       Appsignal.IntegrationLogger.debug("AppSignal.Plug attached to #{__MODULE__}")
 
       @tracer Application.compile_env(:appsignal, :appsignal_tracer, Appsignal.Tracer)
       @span Application.compile_env(:appsignal, :appsignal_span, Appsignal.Span)
 
       def call(%Plug.Conn{private: %{appsignal_plug_instrumented: true}} = conn, opts) do
-        Logger.warning(
+        Appsignal.IntegrationLogger.warn(
           "Appsignal.Plug was included twice, disabling Appsignal.Plug. Please only `use Appsignal.Plug` once."
         )
 

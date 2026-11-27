@@ -1,6 +1,4 @@
 defmodule Appsignal.Tracer do
-  require Logger
-
   alias Appsignal.Span
   alias Appsignal.Tracer.Registry
 
@@ -155,9 +153,10 @@ defmodule Appsignal.Tracer do
   @deprecated "Use Appsignal.Tracer.ignore/0 in the process whose trace to ignore."
   @spec ignore(pid()) :: :ok
   def ignore(_pid) do
-    Logger.warning(
+    Appsignal.IntegrationLogger.warn(
       "Appsignal.Tracer.ignore/1 no longer does anything. " <>
-        "Call Appsignal.Tracer.ignore/0 in the process whose trace to ignore."
+        "Call Appsignal.Tracer.ignore/0 in the process whose trace to ignore.",
+      stderr: true
     )
 
     :ok

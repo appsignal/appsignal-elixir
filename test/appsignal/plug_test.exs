@@ -171,7 +171,10 @@ if Appsignal.Dependencies.present?(:plug) do
       end
 
       test "logs that Appsignal.Plug is used twice" do
-        log = ExUnit.CaptureLog.capture_log(fn -> PlugRouter.call(already_wrapped_conn(), []) end)
+        log =
+          AppsignalTest.Utils.capture_integration_log(fn ->
+            PlugRouter.call(already_wrapped_conn(), [])
+          end)
 
         assert log =~
                  "Appsignal.Plug was included twice, disabling Appsignal.Plug. Please only `use Appsignal.Plug` once."
