@@ -350,13 +350,11 @@ if Appsignal.Dependencies.present?(:ecto_sql) do
         assert query["parent_span_id"] == root["span_id"]
       end
 
-      test "logs and returns an error for a repo it is already attached to" do
-        log =
-          ExUnit.CaptureLog.capture_log(fn ->
-            assert {:error, :already_exists} = Appsignal.Ecto.attach(:appsignal, Repo)
-          end)
+      test "reattaches to a repo it is already attached to, recording its queries once" do
+        assert :ok = Appsignal.Ecto.attach(:appsignal, Repo)
 
-        assert log =~ "Appsignal.Ecto not attached to [:appsignal, :test, :repo, :query]"
+        instrumented(fn -> Repo.all(Movie) end)
+        assert [_root, %{"name" => "Query Appsignal.Test.Repo"}] = spans()
       end
 
       test "follows the telemetry prefix in the repo's application config" do

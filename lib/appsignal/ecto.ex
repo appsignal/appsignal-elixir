@@ -1,6 +1,4 @@
 defmodule Appsignal.Ecto do
-  require Logger
-
   @tracer Application.compile_env(:appsignal, :appsignal_tracer, Appsignal.Tracer)
   @span Application.compile_env(:appsignal, :appsignal_span, Appsignal.Span)
   @appsignal Application.compile_env(:appsignal, :appsignal, Appsignal)
@@ -44,17 +42,9 @@ defmodule Appsignal.Ecto do
   def attach(otp_app, repo) do
     event = telemetry_prefix(otp_app, repo) ++ [:query]
 
-    case :telemetry.attach({__MODULE__, event}, event, &__MODULE__.handle_event/4, :ok) do
-      :ok ->
-        Appsignal.IntegrationLogger.debug("Appsignal.Ecto attached to #{inspect(event)}")
-
-        :ok
-
-      {:error, _} = error ->
-        Logger.warning("Appsignal.Ecto not attached to #{inspect(event)}: #{inspect(error)}")
-
-        error
-    end
+    __MODULE__
+    |> Appsignal.Telemetry.attach(%{event => &__MODULE__.handle_event/4})
+    |> hd()
   end
 
   defp repos(otp_app) do
