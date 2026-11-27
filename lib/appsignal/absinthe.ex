@@ -17,11 +17,12 @@ defmodule Appsignal.Absinthe do
     Appsignal.Telemetry.attach(__MODULE__, handlers)
   end
 
-  def absinthe_execute_operation_start(_event, _measurements, metadata, _config) do
+  def absinthe_execute_operation_start(event, _measurements, metadata, _config) do
     operation_name = metadata[:options][:operation_name]
 
     "graphql"
     |> @tracer.create_span(@tracer.current_span())
+    |> then(&Appsignal.Telemetry.put_span(event, metadata, &1))
     |> @span.set_name(operation_name || "graphql")
     |> @span.set_attribute("appsignal:category", "call.graphql")
 
@@ -36,7 +37,7 @@ defmodule Appsignal.Absinthe do
     end
   end
 
-  def absinthe_execute_operation_stop(_event, _measurements, _metadata, _config) do
-    @tracer.close_span(@tracer.current_span())
+  def absinthe_execute_operation_stop(event, _measurements, metadata, _config) do
+    event |> Appsignal.Telemetry.take_span(metadata) |> @tracer.close_all()
   end
 end
