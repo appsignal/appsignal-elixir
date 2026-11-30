@@ -1,6 +1,6 @@
 ---
 bump: patch
-type: change
+type: fix
 ---
 
 `Appsignal.Tracer.root_span/0` now always returns the root span of the trace that the current span belongs to.
