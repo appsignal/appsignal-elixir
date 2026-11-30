@@ -484,6 +484,7 @@ defmodule Appsignal.Config do
     Nif.env_put("_APPSIGNAL_ENABLE_HOST_METRICS", to_string(config[:enable_host_metrics]))
     Nif.env_put("_APPSIGNAL_ENABLE_STATSD", to_string(config[:enable_statsd]))
     Nif.env_put("_APPSIGNAL_ENABLE_NGINX_METRICS", to_string(config[:enable_nginx_metrics]))
+    Nif.env_put("_APPSIGNAL_ENABLE_OPENTELEMETRY_HTTP", "false")
     Nif.env_put("_APPSIGNAL_APP_ENV", to_string(config[:env]))
     Nif.env_put("_APPSIGNAL_HOSTNAME", to_string(config[:hostname]))
     Nif.env_put("_APPSIGNAL_HOST_ROLE", to_string(config[:host_role]))
