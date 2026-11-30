@@ -223,8 +223,6 @@ defmodule Appsignal.Tracer do
     :ok
   end
 
-  # The processor labels a child span with its category, and its name if it has
-  # one. Name only a span that would otherwise have no label.
   defp close_with(span, nil), do: Span.close(span)
   defp close_with(span, end_time), do: Span.close(span, end_time)
 
