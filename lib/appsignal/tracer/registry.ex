@@ -16,11 +16,16 @@ defmodule Appsignal.Tracer.Registry do
   # not support. One row per span: `{reference, child, name, category, error}`.
   @label_positions %{child: 2, name: 3, category: 4, error: 5}
 
-  def label(%Span{reference: reference}, label) do
-    position = Map.fetch!(@label_positions, label)
+  # The row is made when the span is created and removed when it closes, so a
+  # label given after the span closed leaves nothing behind.
+  def add_labels(%Span{reference: reference}, child) do
+    :ets.insert(@labels, {reference, child, false, false, false})
+  rescue
+    ArgumentError -> false
+  end
 
-    :ets.update_element(@labels, reference, {position, true}) ||
-      :ets.insert(@labels, put_elem({reference, false, false, false, false}, position - 1, true))
+  def label(%Span{reference: reference}, label) do
+    :ets.update_element(@labels, reference, {Map.fetch!(@label_positions, label), true})
   rescue
     ArgumentError -> false
   end

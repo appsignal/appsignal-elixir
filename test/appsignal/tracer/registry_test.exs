@@ -4,6 +4,7 @@ defmodule Appsignal.Tracer.RegistryTest do
   alias Appsignal.Tracer.Registry
 
   @spans Appsignal.Tracer.Registry.Spans
+  @labels Appsignal.Tracer.Registry.Labels
 
   setup do
     start_supervised!(Test.Nif)
@@ -146,6 +147,31 @@ defmodule Appsignal.Tracer.RegistryTest do
 
       assert Registry.remove(unregistered) == false
       assert length(rows(self())) == 1
+    end
+  end
+
+  describe "labelling a span" do
+    test "keeps its labels from when it is created until it closes" do
+      span = Tracer.create_span("http_request")
+      assert [{_, false, false, false, false}] = :ets.lookup(@labels, span.reference)
+
+      Span.set_name(span, "name")
+      assert [{_, false, true, false, false}] = :ets.lookup(@labels, span.reference)
+
+      Tracer.close_span(span)
+      assert :ets.lookup(@labels, span.reference) == []
+    end
+
+    test "keeps nothing for a label given after it closed" do
+      span = Tracer.create_span("http_request")
+      Tracer.close_span(span)
+
+      span
+      |> Span.set_name("name")
+      |> Span.set_attribute("appsignal:category", "category")
+      |> Span.add_error(:error, %RuntimeError{message: "Exception!"}, [])
+
+      assert :ets.lookup(@labels, span.reference) == []
     end
   end
 
