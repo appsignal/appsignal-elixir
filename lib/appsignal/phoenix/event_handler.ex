@@ -3,8 +3,6 @@ defmodule Appsignal.Phoenix.EventHandler do
   @span Application.compile_env(:appsignal, :appsignal_span, Appsignal.Span)
   @moduledoc false
 
-  @root_span_data_key {__MODULE__, :root_span_data_set}
-
   def attach do
     if Appsignal.Phoenix.supported?(), do: attach_handlers(), else: []
   end
@@ -26,8 +24,6 @@ defmodule Appsignal.Phoenix.EventHandler do
   end
 
   def phoenix_endpoint_start(event, _measurements, metadata, _config) do
-    start_request()
-
     parent = @tracer.current_span()
 
     span =
@@ -43,18 +39,12 @@ defmodule Appsignal.Phoenix.EventHandler do
     # before the router dispatch stop event does. The root span has to be
     # described here, because it is closed below and cannot be described
     # afterwards.
-    _ = Process.put(@root_span_data_key, true)
     _root_span = set_span_data(request_root(), with_route(metadata))
 
     @tracer.close_span(Appsignal.Telemetry.take_span(event, metadata))
   end
 
   def phoenix_router_dispatch_start(event, _measurements, metadata, _config) do
-    # A Phoenix router can be dispatched to without a Phoenix endpoint, for
-    # example when a Plug application forwards to one. There is no endpoint
-    # start event to begin the request then, so this handler begins it instead.
-    start_request()
-
     parent = @tracer.current_span()
 
     span =
@@ -76,8 +66,8 @@ defmodule Appsignal.Phoenix.EventHandler do
 
     # A Phoenix router can be dispatched to without a Phoenix endpoint, for
     # example when a Plug application forwards to one. There is no endpoint stop
-    # event to describe the root span then, so this handler does it instead.
-    _root_span = set_root_span_data_unless_set(metadata)
+    # event to describe the root span then, so this handler does it too.
+    _root_span = set_span_data(@tracer.root_span(), metadata)
 
     @tracer.close_all(span)
   end
@@ -130,7 +120,7 @@ defmodule Appsignal.Phoenix.EventHandler do
     # will take them off the stacks. On a web server that serves more than one
     # request per process, such as Bandit, they would pile up.
     _ = take_request_span()
-    forget()
+    :ok
   end
 
   def phoenix_template_render_start(event, _measurements, metadata, _config) do
@@ -170,8 +160,7 @@ defmodule Appsignal.Phoenix.EventHandler do
   # `Plug.CSRFProtection`'s, emits no router dispatch stop or exception event,
   # and sending the error page can close the endpoint span first.
   def phoenix_error_rendered(_event, _measurements, _metadata, _config) do
-    _ = @tracer.close_all(take_request_span())
-    forget()
+    @tracer.close_all(take_request_span())
   end
 
   defp set_span_data(span, %{conn: conn} = metadata) do
@@ -182,7 +171,7 @@ defmodule Appsignal.Phoenix.EventHandler do
     |> @span.set_sample_data_if_nil("params", Appsignal.Metadata.params(conn))
     |> @span.set_sample_data_if_nil("environment", appsignal_metadata)
     |> @span.set_sample_data_if_nil("session_data", Appsignal.Metadata.session(conn))
-    |> @span.set_sample_data("metadata", %{
+    |> @span.set_sample_data_if_nil("metadata", %{
       "request_method" => appsignal_metadata["method"],
       "request_path" => appsignal_metadata["request_path"],
       "request_id" => appsignal_metadata["request_id"],
@@ -205,27 +194,6 @@ defmodule Appsignal.Phoenix.EventHandler do
   defp module_name("Elixir." <> module), do: module
   defp module_name(module) when is_binary(module), do: module
   defp module_name(module), do: module |> to_string() |> module_name()
-
-  # A request starting in this process takes over from whatever request ran in
-  # it before. On a web server that serves more than one request per process,
-  # such as Bandit, what the previous request left behind is still here, and
-  # using any of it would describe this request with the last one's data.
-  defp start_request do
-    _ = Process.delete(@root_span_data_key)
-
-    :ok
-  end
-
-  defp set_root_span_data_unless_set(metadata) do
-    case Process.get(@root_span_data_key) do
-      true ->
-        nil
-
-      _ ->
-        _ = Process.put(@root_span_data_key, true)
-        set_span_data(@tracer.root_span(), metadata)
-    end
-  end
 
   # The endpoint stop event fires from a `register_before_send` callback, and
   # templates render from the controller, so both can run inside a root span
@@ -250,10 +218,5 @@ defmodule Appsignal.Phoenix.EventHandler do
     endpoints = Appsignal.Telemetry.take_stacked_spans([:phoenix, :endpoint])
     dispatches = Appsignal.Telemetry.take_stacked_spans([:phoenix, :router_dispatch])
     List.last(endpoints) || List.last(dispatches)
-  end
-
-  defp forget do
-    _ = Process.delete(@root_span_data_key)
-    :ok
   end
 end
