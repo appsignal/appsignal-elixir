@@ -94,6 +94,47 @@ defmodule Appsignal.TelemetryTest do
     end
   end
 
+  describe "data kept with a span" do
+    test "is read with a stacked span, and goes when it is taken" do
+      Telemetry.put_stacked_span(:handler, :outer, %{route: "/outer"})
+      Telemetry.put_stacked_span(:handler, :inner, %{route: "/inner"})
+
+      assert Telemetry.get_stacked_span_data(:handler) == %{route: "/inner"}
+      assert Telemetry.take_stacked_span(:handler) == :inner
+      assert Telemetry.get_stacked_span_data(:handler) == %{route: "/outer"}
+      assert Telemetry.take_stacked_span(:handler) == :outer
+      assert Telemetry.get_stacked_span_data(:handler) == nil
+    end
+
+    test "is read with a correlated span, and goes when it is taken" do
+      Telemetry.put_correlated_span(:handler, :context, :span, %{route: "/"})
+
+      assert Telemetry.get_correlated_span_data(:handler, :context) == %{route: "/"}
+      assert Telemetry.take_correlated_span(:handler, :context) == :span
+      assert Telemetry.get_correlated_span_data(:handler, :context) == nil
+    end
+
+    test "is read for an event" do
+      Telemetry.put_span([:library, :request, :start], %{}, :span, %{route: "/"})
+
+      assert Telemetry.get_span_data([:library, :request, :stop], %{}) == %{route: "/"}
+    end
+
+    test "is empty for a span kept without any" do
+      Telemetry.put_stacked_span(:handler, :span)
+
+      assert Telemetry.get_stacked_span_data(:handler) == %{}
+    end
+
+    test "goes with every span taken at once" do
+      Telemetry.put_stacked_span(:handler, :outer, %{route: "/outer"})
+      Telemetry.put_stacked_span(:handler, :inner, %{route: "/inner"})
+
+      assert Telemetry.take_stacked_spans(:handler) == [:inner, :outer]
+      assert Telemetry.get_stacked_span_data(:handler) == nil
+    end
+  end
+
   describe "attach/2" do
     setup do
       :ok =

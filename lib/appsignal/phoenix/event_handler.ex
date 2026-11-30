@@ -3,9 +3,7 @@ defmodule Appsignal.Phoenix.EventHandler do
   @span Application.compile_env(:appsignal, :appsignal_span, Appsignal.Span)
   @moduledoc false
 
-  @route_key {__MODULE__, :route}
   @root_span_data_key {__MODULE__, :root_span_data_set}
-  @request_root_key {__MODULE__, :request_root_span}
 
   def attach do
     if Appsignal.Phoenix.supported?(), do: attach_handlers(), else: []
@@ -36,15 +34,11 @@ defmodule Appsignal.Phoenix.EventHandler do
       "http_request"
       |> @tracer.create_span(parent)
       |> @span.set_attribute("appsignal:category", "call.phoenix_endpoint")
-      |> then(&Appsignal.Telemetry.put_span(event, metadata, &1))
 
-    _ = put_request_root()
-    span
+    Appsignal.Telemetry.put_span(event, metadata, span, %{request_root: @tracer.root_span()})
   end
 
   def phoenix_endpoint_stop(event, _measurements, metadata, _config) do
-    span = Appsignal.Telemetry.take_span(event, metadata)
-
     # This event fires from a `register_before_send` callback, so it arrives
     # before the router dispatch stop event does. The root span has to be
     # described here, because it is closed below and cannot be described
@@ -52,7 +46,7 @@ defmodule Appsignal.Phoenix.EventHandler do
     _ = Process.put(@root_span_data_key, true)
     _root_span = set_span_data(request_root(), with_route(metadata))
 
-    @tracer.close_span(span)
+    @tracer.close_span(Appsignal.Telemetry.take_span(event, metadata))
   end
 
   def phoenix_router_dispatch_start(event, _measurements, metadata, _config) do
@@ -61,24 +55,20 @@ defmodule Appsignal.Phoenix.EventHandler do
     # start event to begin the request then, so this handler begins it instead.
     start_request()
 
-    # The endpoint stop event does not carry the route, and it arrives before
-    # the router dispatch stop event that does. Remember the route so that the
-    # endpoint stop handler can still fall back to naming the span after it.
-    _ = put_route(metadata)
-
     parent = @tracer.current_span()
 
     span =
       "http_request"
       |> @tracer.create_span(parent)
       |> @span.set_attribute("appsignal:category", "call.phoenix_router_dispatch")
-      |> then(&Appsignal.Telemetry.put_span(event, metadata, &1))
 
-    if Appsignal.Telemetry.get_stacked_span([:phoenix, :endpoint]) == nil do
-      _ = put_request_root()
-    end
-
-    span
+    # The endpoint stop event does not carry the route, and it arrives before
+    # the router dispatch stop event that does. Keep the route so that the
+    # endpoint stop handler can still fall back to naming the span after it.
+    Appsignal.Telemetry.put_span(event, metadata, span, %{
+      route: metadata[:route],
+      request_root: @tracer.root_span()
+    })
   end
 
   def phoenix_router_dispatch_stop(event, _measurements, metadata, _config) do
@@ -222,7 +212,6 @@ defmodule Appsignal.Phoenix.EventHandler do
   # using any of it would describe this request with the last one's data.
   defp start_request do
     _ = Process.delete(@root_span_data_key)
-    _ = Process.delete(@route_key)
 
     :ok
   end
@@ -240,25 +229,18 @@ defmodule Appsignal.Phoenix.EventHandler do
 
   # The endpoint stop event fires from a `register_before_send` callback, and
   # templates render from the controller, so both can run inside a root span
-  # that the application opened within the request.
-  defp put_request_root do
-    Process.put(@request_root_key, @tracer.root_span())
-  end
-
+  # that the application opened within the request. The request's root is the
+  # one its endpoint started in, or its router dispatch without an endpoint.
   defp request_root do
-    Process.get(@request_root_key) || @tracer.root_span()
+    endpoint = Appsignal.Telemetry.get_stacked_span_data([:phoenix, :endpoint]) || %{}
+    dispatch = Appsignal.Telemetry.get_stacked_span_data([:phoenix, :router_dispatch]) || %{}
+    endpoint[:request_root] || dispatch[:request_root] || @tracer.root_span()
   end
-
-  defp put_route(%{route: route}) when is_binary(route) do
-    _ = Process.put(@route_key, route)
-  end
-
-  defp put_route(_metadata), do: nil
 
   defp with_route(metadata) do
-    case Process.get(@route_key) do
-      nil -> metadata
-      route -> Map.put_new(metadata, :route, route)
+    case Appsignal.Telemetry.get_stacked_span_data([:phoenix, :router_dispatch]) do
+      %{route: route} when is_binary(route) -> Map.put_new(metadata, :route, route)
+      _ -> metadata
     end
   end
 
@@ -271,6 +253,7 @@ defmodule Appsignal.Phoenix.EventHandler do
   end
 
   defp forget do
-    Enum.each([@route_key, @root_span_data_key, @request_root_key], &Process.delete/1)
+    _ = Process.delete(@root_span_data_key)
+    :ok
   end
 end

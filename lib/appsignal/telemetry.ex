@@ -13,6 +13,9 @@ defmodule Appsignal.Telemetry do
   # opened no span keeps `nil`, so that its stop takes nothing. An event's spans
   # are kept under its family: its name without the `:start`, `:stop` or
   # `:exception` at the end, or its whole name when it ends in none of them.
+  #
+  # A span can be kept with data that belongs to it, which goes with the span
+  # when it is taken.
 
   def attach(module, handlers) do
     for {event, fun} <- handlers do
@@ -84,15 +87,22 @@ defmodule Appsignal.Telemetry do
     defp report_failure(_id, _event, _kind, _reason, _stacktrace), do: :ok
   end
 
-  def put_span(event, %{telemetry_span_context: context}, span),
-    do: put_correlated_span(family(event), context, span)
+  def put_span(event, metadata, span, data \\ %{})
 
-  def put_span(event, _metadata, span), do: put_stacked_span(family(event), span)
+  def put_span(event, %{telemetry_span_context: context}, span, data),
+    do: put_correlated_span(family(event), context, span, data)
+
+  def put_span(event, _metadata, span, data), do: put_stacked_span(family(event), span, data)
 
   def get_span(event, %{telemetry_span_context: context}),
     do: get_correlated_span(family(event), context)
 
   def get_span(event, _metadata), do: get_stacked_span(family(event))
+
+  def get_span_data(event, %{telemetry_span_context: context}),
+    do: get_correlated_span_data(family(event), context)
+
+  def get_span_data(event, _metadata), do: get_stacked_span_data(family(event))
 
   def take_span(event, %{telemetry_span_context: context}),
     do: take_correlated_span(family(event), context)
@@ -108,36 +118,35 @@ defmodule Appsignal.Telemetry do
     end
   end
 
-  def put_correlated_span(id, context, span) do
-    Process.put({__MODULE__, id, context}, span)
+  def put_correlated_span(id, context, span, data \\ %{}) do
+    Process.put({__MODULE__, id, context}, {span, data})
     span
   end
 
-  def get_correlated_span(id, context), do: Process.get({__MODULE__, id, context})
+  def get_correlated_span(id, context), do: span(Process.get({__MODULE__, id, context}))
 
-  def take_correlated_span(id, context), do: Process.delete({__MODULE__, id, context})
+  def get_correlated_span_data(id, context), do: data(Process.get({__MODULE__, id, context}))
 
-  def put_stacked_span(id, span) do
-    Process.put({__MODULE__, id}, [span | Process.get({__MODULE__, id}, [])])
+  def take_correlated_span(id, context), do: span(Process.delete({__MODULE__, id, context}))
+
+  def put_stacked_span(id, span, data \\ %{}) do
+    Process.put({__MODULE__, id}, [{span, data} | Process.get({__MODULE__, id}, [])])
     span
   end
 
-  def get_stacked_span(id) do
-    case Process.get({__MODULE__, id}, []) do
-      [span | _] -> span
-      [] -> nil
-    end
-  end
+  def get_stacked_span(id), do: span(last_stacked(id))
+
+  def get_stacked_span_data(id), do: data(last_stacked(id))
 
   def take_stacked_span(id) do
     case Process.get({__MODULE__, id}, []) do
-      [span] ->
+      [entry] ->
         Process.delete({__MODULE__, id})
-        span
+        span(entry)
 
-      [span | rest] ->
+      [entry | rest] ->
         Process.put({__MODULE__, id}, rest)
-        span
+        span(entry)
 
       [] ->
         nil
@@ -148,7 +157,20 @@ defmodule Appsignal.Telemetry do
   def take_stacked_spans(id) do
     case Process.delete({__MODULE__, id}) do
       nil -> []
-      spans -> Enum.reject(spans, &is_nil/1)
+      entries -> entries |> Enum.map(&span/1) |> Enum.reject(&is_nil/1)
     end
   end
+
+  defp last_stacked(id) do
+    case Process.get({__MODULE__, id}, []) do
+      [entry | _] -> entry
+      [] -> nil
+    end
+  end
+
+  defp span({span, _data}), do: span
+  defp span(nil), do: nil
+
+  defp data({_span, data}), do: data
+  defp data(nil), do: nil
 end
