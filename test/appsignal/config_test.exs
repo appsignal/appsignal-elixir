@@ -1381,6 +1381,7 @@ defmodule Appsignal.ConfigTest do
           assert Nif.env_get("_APPSIGNAL_DEBUG_LOGGING") == ~c"true"
           assert Nif.env_get("_APPSIGNAL_DNS_SERVERS") == ~c"8.8.8.8,8.8.4.4"
           assert Nif.env_get("_APPSIGNAL_ENABLE_HOST_METRICS") == ~c"false"
+          assert Nif.env_get("_APPSIGNAL_ENABLE_OPENTELEMETRY_HTTP") == ~c"false"
           assert Nif.env_get("_APPSIGNAL_APP_ENV") == ~c"prod"
           assert Nif.env_get("_APPSIGNAL_HOSTNAME") == ~c"My hostname"
           assert Nif.env_get("_APPSIGNAL_HOST_ROLE") == ~c"host role"
