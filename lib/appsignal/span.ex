@@ -38,7 +38,7 @@ defmodule Appsignal.Span do
     if Config.active?() do
       {:ok, reference} = @nif.create_root_span(namespace)
 
-      %Span{reference: reference, pid: pid}
+      add_labels(%Span{reference: reference, pid: pid}, false)
     end
   end
 
@@ -48,7 +48,7 @@ defmodule Appsignal.Span do
       nsec = :erlang.convert_time_unit(start_time, :native, :nanosecond) - sec * 1_000_000_000
       {:ok, reference} = @nif.create_root_span_with_timestamp(namespace, sec, nsec)
 
-      %Span{reference: reference, pid: pid}
+      add_labels(%Span{reference: reference, pid: pid}, false)
     end
   end
 
@@ -76,7 +76,7 @@ defmodule Appsignal.Span do
     if Config.active?() do
       {:ok, reference} = @nif.create_child_span(parent)
 
-      label_child(%Span{reference: reference, pid: pid})
+      add_labels(%Span{reference: reference, pid: pid}, true)
     end
   end
 
@@ -87,7 +87,7 @@ defmodule Appsignal.Span do
 
       {:ok, reference} = @nif.create_child_span_with_timestamp(parent, sec, nsec)
 
-      label_child(%Span{reference: reference, pid: pid})
+      add_labels(%Span{reference: reference, pid: pid}, true)
     end
   end
 
@@ -393,8 +393,8 @@ defmodule Appsignal.Span do
 
   def close(nil, _end_time), do: nil
 
-  defp label_child(span) do
-    Registry.label(span, :child)
+  defp add_labels(span, child) do
+    Registry.add_labels(span, child)
     span
   end
 
