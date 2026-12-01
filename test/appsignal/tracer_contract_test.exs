@@ -514,7 +514,8 @@ defmodule Appsignal.TracerContractTest do
       pid = spawn_idle()
       span = Tracer.create_span("http_request", nil, pid: pid)
 
-      log = ExUnit.CaptureLog.capture_log(fn -> assert Tracer.ignore(pid) == :ok end)
+      log =
+        AppsignalTest.Utils.capture_integration_log(fn -> assert Tracer.ignore(pid) == :ok end)
 
       assert log =~ "Appsignal.Tracer.ignore/1"
       assert Tracer.lookup(pid) == [{pid, span}]

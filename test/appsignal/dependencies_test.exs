@@ -1,6 +1,5 @@
 defmodule Appsignal.DependenciesTest do
   use ExUnit.Case
-  import ExUnit.CaptureLog
   import AppsignalTest.Utils
   alias Appsignal.{Config, Dependencies}
 
@@ -141,7 +140,7 @@ defmodule Appsignal.DependenciesTest do
     end
 
     test "deactivates AppSignal and logs why" do
-      log = capture_log(fn -> Appsignal.initialize() end)
+      log = AppsignalTest.Utils.capture_integration_log(&Appsignal.initialize/0)
 
       refute Config.active?()
       assert log =~ "AppSignal is disabled, because appsignal_phoenix 2.8.2 is installed"

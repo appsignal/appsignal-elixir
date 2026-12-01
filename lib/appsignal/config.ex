@@ -3,8 +3,6 @@ defmodule Appsignal.Config do
   alias Appsignal.Nif
   alias Appsignal.Utils.FileSystem
 
-  require Logger
-
   @default_config %{
     active: false,
     debug: false,
@@ -66,16 +64,17 @@ defmodule Appsignal.Config do
     sources = Map.put(sources, :override, determine_overrides(config))
     config = Map.merge(config, sources[:override])
 
-    if !empty?(config[:working_dir_path]) do
-      Logger.warning(fn ->
-        "'working_dir_path' is deprecated, please use " <>
-          "'working_directory_path' instead and specify the " <>
-          "full path to the working directory"
-      end)
-    end
-
     Application.put_env(:appsignal, :config_sources, sources)
     Application.put_env(:appsignal, :config, config)
+
+    if !empty?(config[:working_dir_path]) do
+      Appsignal.IntegrationLogger.warn(
+        "'working_dir_path' is deprecated, please use " <>
+          "'working_directory_path' instead and specify the " <>
+          "full path to the working directory",
+        stderr: true
+      )
+    end
 
     case valid?() do
       true ->
@@ -256,7 +255,7 @@ defmodule Appsignal.Config do
             "all"
 
           unknown ->
-            Logger.warning(
+            Appsignal.IntegrationLogger.warn(
               "Unknown value #{inspect(unknown)} for report_oban_errors config " <>
                 ~s(option. Valid values are "discard", "none", "all". ) <>
                 ~s(Defaulting to "all".)

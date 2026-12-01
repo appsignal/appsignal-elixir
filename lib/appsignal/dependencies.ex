@@ -1,8 +1,6 @@
 defmodule Appsignal.Dependencies do
   @moduledoc false
 
-  require Logger
-
   @legacy_packages [:appsignal_plug, :appsignal_phoenix]
 
   @modules [
@@ -55,22 +53,25 @@ defmodule Appsignal.Dependencies do
   end
 
   def log_conflicts(%{packages: packages, modules: modules}) do
-    Logger.error("""
-    AppSignal is disabled, because #{describe(packages, modules)}.
+    Appsignal.IntegrationLogger.error(
+      """
+      AppSignal is disabled, because #{describe(packages, modules)}.
 
-    Since AppSignal for Elixir 3.0, the Plug and Phoenix integrations are part \
-    of the appsignal package. The appsignal_plug and appsignal_phoenix packages \
-    before 3.0.0 define the same modules, and loading both breaks the \
-    instrumentation.
+      Since AppSignal for Elixir 3.0, the Plug and Phoenix integrations are part \
+      of the appsignal package. The appsignal_plug and appsignal_phoenix packages \
+      before 3.0.0 define the same modules, and loading both breaks the \
+      instrumentation.
 
-    Remove appsignal_plug and appsignal_phoenix from the dependencies in your \
-    mix.exs file, along with any `override: true` on appsignal, and run:
+      Remove appsignal_plug and appsignal_phoenix from the dependencies in your \
+      mix.exs file, along with any `override: true` on appsignal, and run:
 
-        mix deps.unlock appsignal_plug appsignal_phoenix
-        mix deps.get
+          mix deps.unlock appsignal_plug appsignal_phoenix
+          mix deps.get
 
-    See https://docs.appsignal.com/elixir/installation/upgrade-from-2-to-3
-    """)
+      See https://docs.appsignal.com/elixir/installation/upgrade-from-2-to-3
+      """,
+      stderr: true
+    )
   end
 
   defp legacy_package(app) do

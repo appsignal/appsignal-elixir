@@ -2,7 +2,6 @@ defmodule Appsignal.TransmitterTest do
   use ExUnit.Case
   alias Appsignal.{Config, Transmitter}
   import AppsignalTest.Utils
-  import ExUnit.CaptureLog
 
   setup do
     Application.put_env(:appsignal, :http_client, FakeFinch)
@@ -112,14 +111,10 @@ defmodule Appsignal.TransmitterTest do
       path = "test/fixtures/does_not_exist.pem"
 
       with_config(%{ca_file_path: path}, fn ->
-        log =
-          capture_log(fn ->
-            assert Transmitter.pool_options() == []
-          end)
+        log = capture_integration_log(fn -> assert Transmitter.pool_options() == [] end)
 
-        # credo:disable-for-lines:2 Credo.Check.Readability.MaxLineLength
         assert log =~
-                 ~r/\[warn(ing)?\](\s{1,2})Ignoring non-existing or unreadable ca_file_path \(test\/fixtures\/does_not_exist\.pem\): :enoent/
+                 "[WARNING] Ignoring non-existing or unreadable ca_file_path (#{path}): :enoent"
       end)
     end
   end
