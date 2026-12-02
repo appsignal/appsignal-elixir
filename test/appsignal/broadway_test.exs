@@ -60,6 +60,13 @@ if Appsignal.Dependencies.present?(:broadway) do
 
           message
 
+        "leak" ->
+          "http_request"
+          |> Appsignal.Tracer.create_span(Appsignal.Tracer.current_span())
+          |> Appsignal.Span.set_name("leaked")
+
+          message
+
         _ ->
           message
       end
@@ -311,6 +318,19 @@ if Appsignal.Dependencies.present?(:broadway) do
         assert line =~ "AppsignalTest.BroadwayPipeline.handle_message/3"
       end
 
+      test "is closed, as are the processor's span and the span handle_message/3 leaves open" do
+        process("leak")
+
+        spans = closed_spans(3)
+
+        [processor] = named(spans, "#{@pipeline}#prepare_messages")
+        [message] = named(spans, "#{@pipeline}#handle_message")
+        assert processor["closed"]
+        assert processor["attributes"]["successful_messages_to_ack"] == 1
+        assert message["closed"]
+        assert [%{"name" => "leaked", "closed" => true}] = children(spans, message)
+      end
+
       test "has a span instrumented in handle_message/3 as its child" do
         process("instrument")
         spans = closed_spans(3)
@@ -500,7 +520,13 @@ defmodule Appsignal.Broadway.MetadataTest do
   describe "events without producer metadata" do
     test "set no producer attribute on the processor's span, as before Broadway 1.0.4" do
       metadata = Map.delete(metadata(), :producer)
-      Appsignal.Broadway.broadway_processor_start([], %{}, metadata, :ok)
+
+      Appsignal.Broadway.broadway_processor_start(
+        [:broadway, :processor, :start],
+        %{},
+        metadata,
+        :ok
+      )
 
       {:ok, attributes} = Test.Span.get(:set_attribute)
       assert Enum.any?(attributes, &match?({%Span{}, "topology_name", "MyApp.Pipeline"}, &1))
@@ -509,7 +535,13 @@ defmodule Appsignal.Broadway.MetadataTest do
 
     test "set no producer attribute on the message's span, as before Broadway 1.3" do
       metadata = metadata() |> Map.delete(:producer) |> Map.put(:message, %{data: "data"})
-      Appsignal.Broadway.broadway_processor_message_start([], %{}, metadata, :ok)
+
+      Appsignal.Broadway.broadway_processor_message_start(
+        [:broadway, :processor, :message, :start],
+        %{},
+        metadata,
+        :ok
+      )
 
       {:ok, attributes} = Test.Span.get(:set_attribute)
       assert Enum.any?(attributes, &match?({%Span{}, "topology_name", "MyApp.Pipeline"}, &1))

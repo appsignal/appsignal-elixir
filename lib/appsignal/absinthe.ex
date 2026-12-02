@@ -1,6 +1,4 @@
 defmodule Appsignal.Absinthe do
-  require Logger
-
   @tracer Application.compile_env(:appsignal, :appsignal_tracer, Appsignal.Tracer)
   @span Application.compile_env(:appsignal, :appsignal_span, Appsignal.Span)
 
@@ -16,40 +14,15 @@ defmodule Appsignal.Absinthe do
       [:absinthe, :execute, :operation, :stop] => &__MODULE__.absinthe_execute_operation_stop/4
     }
 
-    for {event, fun} <- handlers do
-      detach = :telemetry.detach({__MODULE__, event})
-      attach = :telemetry.attach({__MODULE__, event}, event, fun, :ok)
-
-      case {detach, attach} do
-        {:ok, :ok} ->
-          _ =
-            Appsignal.IntegrationLogger.debug(
-              "Appsignal.Absinthe reattached to #{inspect(event)}"
-            )
-
-          :ok
-
-        {{:error, :not_found}, :ok} ->
-          _ =
-            Appsignal.IntegrationLogger.debug("Appsignal.Absinthe attached to #{inspect(event)}")
-
-          :ok
-
-        {_, {:error, _} = error} ->
-          Logger.warning(
-            "Appsignal.Absinthe not attached to #{inspect(event)}: #{inspect(error)}"
-          )
-
-          error
-      end
-    end
+    Appsignal.Telemetry.attach(__MODULE__, handlers)
   end
 
-  def absinthe_execute_operation_start(_event, _measurements, metadata, _config) do
+  def absinthe_execute_operation_start(event, _measurements, metadata, _config) do
     operation_name = metadata[:options][:operation_name]
 
     "graphql"
     |> @tracer.create_span(@tracer.current_span())
+    |> then(&Appsignal.Telemetry.put_span(event, metadata, &1))
     |> @span.set_name(operation_name || "graphql")
     |> @span.set_attribute("appsignal:category", "call.graphql")
 
@@ -64,7 +37,7 @@ defmodule Appsignal.Absinthe do
     end
   end
 
-  def absinthe_execute_operation_stop(_event, _measurements, _metadata, _config) do
-    @tracer.close_span(@tracer.current_span())
+  def absinthe_execute_operation_stop(event, _measurements, metadata, _config) do
+    event |> Appsignal.Telemetry.take_span(metadata) |> @tracer.close_all()
   end
 end

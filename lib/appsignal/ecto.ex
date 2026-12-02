@@ -1,6 +1,4 @@
 defmodule Appsignal.Ecto do
-  require Logger
-
   @tracer Application.compile_env(:appsignal, :appsignal_tracer, Appsignal.Tracer)
   @span Application.compile_env(:appsignal, :appsignal_span, Appsignal.Span)
   @appsignal Application.compile_env(:appsignal, :appsignal, Appsignal)
@@ -44,17 +42,9 @@ defmodule Appsignal.Ecto do
   def attach(otp_app, repo) do
     event = telemetry_prefix(otp_app, repo) ++ [:query]
 
-    case :telemetry.attach({__MODULE__, event}, event, &__MODULE__.handle_event/4, :ok) do
-      :ok ->
-        Appsignal.IntegrationLogger.debug("Appsignal.Ecto attached to #{inspect(event)}")
-
-        :ok
-
-      {:error, _} = error ->
-        Logger.warning("Appsignal.Ecto not attached to #{inspect(event)}: #{inspect(error)}")
-
-        error
-    end
+    __MODULE__
+    |> Appsignal.Telemetry.attach(%{event => &__MODULE__.handle_event/4})
+    |> hd()
   end
 
   defp repos(otp_app) do
@@ -140,41 +130,44 @@ defmodule Appsignal.Ecto do
     end
   end
 
+  # Ecto emits no events of its own for a transaction: its `begin`, `commit`
+  # and `rollback` arrive as query events. Repos can share a telemetry prefix,
+  # and so the name of those events, so the transaction's span is kept under
+  # its repo instead.
   defp handle_begin(current_span, total_time, repo) do
     time = :os.system_time()
 
-    # Intentionally leave span open to be closed
-    # by `handle_commit/3` or `handle_rollback/3`
     "http_request"
     |> @tracer.create_span(current_span, start_time: time - total_time)
     |> @span.set_name("Transaction #{module_name(repo)}")
     |> @span.set_attribute("appsignal:category", "transaction.ecto")
+    |> then(&Appsignal.Telemetry.put_stacked_span({__MODULE__, :transaction, repo}, &1))
   end
 
-  defp handle_commit(current_span, total_time, repo) do
-    time = :os.system_time()
-
-    "http_request"
-    |> @tracer.create_span(current_span, start_time: time - total_time)
-    |> @span.set_name("Commit #{module_name(repo)}")
-    |> @span.set_attribute("appsignal:category", "commit.ecto")
-    |> @tracer.close_span(end_time: time)
-
-    # Close span created by `handle_begin/3`
-    @tracer.close_span(current_span, end_time: time)
+  defp handle_commit(_current_span, total_time, repo) do
+    close_transaction(repo, total_time, "Commit", "commit.ecto")
   end
 
-  defp handle_rollback(current_span, total_time, repo) do
-    time = :os.system_time()
+  defp handle_rollback(_current_span, total_time, repo) do
+    close_transaction(repo, total_time, "Rollback", "rollback.ecto")
+  end
 
-    "http_request"
-    |> @tracer.create_span(current_span, start_time: time - total_time)
-    |> @span.set_name("Rollback #{module_name(repo)}")
-    |> @span.set_attribute("appsignal:category", "rollback.ecto")
-    |> @tracer.close_span(end_time: time)
+  defp close_transaction(repo, total_time, name, category) do
+    case Appsignal.Telemetry.take_stacked_span({__MODULE__, :transaction, repo}) do
+      nil ->
+        nil
 
-    # Close span created by `handle_begin/3`
-    @tracer.close_span(current_span, end_time: time)
+      transaction ->
+        time = :os.system_time()
+
+        "http_request"
+        |> @tracer.create_span(transaction, start_time: time - total_time)
+        |> @span.set_name("#{name} #{module_name(repo)}")
+        |> @span.set_attribute("appsignal:category", category)
+        |> @tracer.close_span(end_time: time)
+
+        @tracer.close_all(transaction, end_time: time)
+    end
   end
 
   defp handle_query(current_span, total_time, repo, query) do
