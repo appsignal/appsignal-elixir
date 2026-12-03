@@ -20,7 +20,8 @@ defmodule AppsignalTest.App.MixProject do
       version: "0.0.0",
       elixir: "~> 1.14",
       elixirc_paths: ["test/support"],
-      test_paths: ["test/appsignal", "test/mix"],
+      test_paths: ["test/appsignal", "test/mix", "test/integration"],
+      test_ignore_filters: [~r"^test/integration/(diagnose|runners)/"],
       # appsignal_opentelemetry also depends on appsignal, without `env: :test`,
       # so this declaration overrides that one, to build appsignal once, for the
       # tests.
