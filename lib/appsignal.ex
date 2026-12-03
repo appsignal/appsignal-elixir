@@ -80,6 +80,7 @@ defmodule Appsignal do
   @doc false
   def stop(_state) do
     Appsignal.IntegrationLogger.debug("AppSignal stopping.")
+    Appsignal.OpenTelemetry.stop()
   end
 
   @doc false
@@ -90,6 +91,7 @@ defmodule Appsignal do
     # `Appsignal.Config`.
     spawn(fn ->
       Appsignal.Nif.stop()
+      Appsignal.OpenTelemetry.stop()
       initialize()
     end)
 
