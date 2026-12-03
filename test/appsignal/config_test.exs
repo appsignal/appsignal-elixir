@@ -507,6 +507,11 @@ defmodule Appsignal.ConfigTest do
                with_config(%{ca_file_path: "/foo/bar/baz.ca"}, &init_config/0)
     end
 
+    test "collector_endpoint" do
+      assert %{collector_endpoint: "http://localhost:8099"} =
+               with_config(%{collector_endpoint: "http://localhost:8099"}, &init_config/0)
+    end
+
     test "cpu_count" do
       assert %{cpu_count: 1.5} =
                with_config(%{cpu_count: 1.5}, &init_config/0)
@@ -783,6 +788,13 @@ defmodule Appsignal.ConfigTest do
                %{"APPSIGNAL_CA_FILE_PATH" => "/foo/bar/baz.ca"},
                &init_config/0
              ) == default_configuration() |> Map.put(:ca_file_path, "/foo/bar/baz.ca")
+    end
+
+    test "collector_endpoint" do
+      assert with_env(
+               %{"APPSIGNAL_COLLECTOR_ENDPOINT" => "http://localhost:8099"},
+               &init_config/0
+             ) == default_configuration() |> Map.put(:collector_endpoint, "http://localhost:8099")
     end
 
     test "cpu_count" do

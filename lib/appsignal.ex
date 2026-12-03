@@ -128,6 +128,8 @@ defmodule Appsignal do
           log_nif_loading_error()
         end
 
+        Appsignal.OpenTelemetry.start()
+
       {{:error, :invalid_config}, true} ->
         Appsignal.IntegrationLogger.warn(
           "No valid AppSignal configuration found, continuing with " <>
