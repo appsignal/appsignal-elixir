@@ -671,6 +671,10 @@ defmodule Appsignal.ConfigTest do
                with_config(%{send_session_data: false}, &init_config/0)
     end
 
+    test "service_name" do
+      assert %{service_name: "web"} = with_config(%{service_name: "web"}, &init_config/0)
+    end
+
     test "skip_session_data" do
       config = %{skip_session_data: true}
 
@@ -1054,6 +1058,13 @@ defmodule Appsignal.ConfigTest do
                default_configuration()
                |> Map.put(:send_session_data, false)
                |> Map.put(:skip_session_data, true)
+    end
+
+    test "service_name" do
+      assert with_env(
+               %{"APPSIGNAL_SERVICE_NAME" => "web"},
+               &init_config/0
+             ) == default_configuration() |> Map.put(:service_name, "web")
     end
 
     test "skip_session_data" do
