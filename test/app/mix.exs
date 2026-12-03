@@ -21,7 +21,10 @@ defmodule AppsignalTest.App.MixProject do
       elixir: "~> 1.14",
       elixirc_paths: ["test/support"],
       test_paths: ["test/appsignal", "test/mix"],
-      deps: [{:appsignal, path: ".", env: :test} | dependency_set(set)],
+      # appsignal_opentelemetry also depends on appsignal, without `env: :test`,
+      # so this declaration overrides that one, to build appsignal once, for the
+      # tests.
+      deps: [{:appsignal, path: ".", env: :test, override: true} | dependency_set(set)],
       lockfile: "deps/app/#{set}/mix.lock",
       deps_path: "deps/app/#{set}",
       build_path: "_build/app/#{set}"
