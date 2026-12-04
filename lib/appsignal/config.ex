@@ -314,6 +314,7 @@ defmodule Appsignal.Config do
     "APPSIGNAL_APP_NAME" => :name,
     "APPSIGNAL_BIND_ADDRESS" => :bind_address,
     "APPSIGNAL_CA_FILE_PATH" => :ca_file_path,
+    "APPSIGNAL_COLLECTOR_ENDPOINT" => :collector_endpoint,
     "APPSIGNAL_CPU_COUNT" => :cpu_count,
     "APPSIGNAL_DEBUG" => :debug,
     "APPSIGNAL_DIAGNOSE_ENDPOINT" => :diagnose_endpoint,
@@ -355,6 +356,7 @@ defmodule Appsignal.Config do
     "APPSIGNAL_SEND_ENVIRONMENT_METADATA" => :send_environment_metadata,
     "APPSIGNAL_SEND_PARAMS" => :send_params,
     "APPSIGNAL_SEND_SESSION_DATA" => :send_session_data,
+    "APPSIGNAL_SERVICE_NAME" => :service_name,
     "APPSIGNAL_SKIP_SESSION_DATA" => :skip_session_data,
     "APPSIGNAL_STATSD_PORT" => :statsd_port,
     "APPSIGNAL_TRANSACTION_DEBUG_MODE" => :transaction_debug_mode,
@@ -368,7 +370,7 @@ defmodule Appsignal.Config do
     APPSIGNAL_HOSTNAME APPSIGNAL_HOST_ROLE APPSIGNAL_HTTP_PROXY APPSIGNAL_LOG APPSIGNAL_LOG_LEVEL APPSIGNAL_LOG_PATH
     APPSIGNAL_LOGGING_ENDPOINT APPSIGNAL_WORKING_DIR_PATH APPSIGNAL_WORKING_DIRECTORY_PATH APPSIGNAL_CA_FILE_PATH
     APPSIGNAL_DIAGNOSE_ENDPOINT APP_REVISION APPSIGNAL_REPORT_OBAN_ERRORS APPSIGNAL_STATSD_PORT APPSIGNAL_NGINX_PORT
-    APPSIGNAL_BIND_ADDRESS
+    APPSIGNAL_BIND_ADDRESS APPSIGNAL_COLLECTOR_ENDPOINT APPSIGNAL_SERVICE_NAME
   )
   @bool_keys ~w(
     APPSIGNAL_ACTIVE APPSIGNAL_DEBUG APPSIGNAL_RUNNING_IN_CONTAINER
@@ -484,6 +486,7 @@ defmodule Appsignal.Config do
     Nif.env_put("_APPSIGNAL_ENABLE_HOST_METRICS", to_string(config[:enable_host_metrics]))
     Nif.env_put("_APPSIGNAL_ENABLE_STATSD", to_string(config[:enable_statsd]))
     Nif.env_put("_APPSIGNAL_ENABLE_NGINX_METRICS", to_string(config[:enable_nginx_metrics]))
+    Nif.env_put("_APPSIGNAL_ENABLE_OPENTELEMETRY_HTTP", "false")
     Nif.env_put("_APPSIGNAL_APP_ENV", to_string(config[:env]))
     Nif.env_put("_APPSIGNAL_HOSTNAME", to_string(config[:hostname]))
     Nif.env_put("_APPSIGNAL_HOST_ROLE", to_string(config[:host_role]))
