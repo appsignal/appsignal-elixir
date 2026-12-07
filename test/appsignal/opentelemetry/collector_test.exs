@@ -7,6 +7,8 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
     alias AppsignalTest.HTTPServer
     import AppsignalTest.Collector
 
+    @language_integration "elixir-#{Application.spec(:appsignal, :vsn)}"
+
     setup do
       start_supervised!(Appsignal.FakeNif)
       start_supervised!(HTTPServer)
@@ -55,7 +57,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
                "appsignal.config.revision" => "03bd9e",
                "appsignal.config.app_path" => app_path,
                "appsignal.config.otp_app" => "appsignal_test_app",
-               "appsignal.config.language_integration" => "elixir",
+               "appsignal.config.language_integration" => @language_integration,
                "service.name" => "web",
                "host.name" => "app-1",
                "service.instance.id" => instance_id,

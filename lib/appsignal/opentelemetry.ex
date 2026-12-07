@@ -93,7 +93,7 @@ defmodule Appsignal.OpenTelemetry do
       {"appsignal.config.revision", config[:revision]},
       {"appsignal.config.app_path", app_path()},
       {"appsignal.config.otp_app", config[:otp_app]},
-      {"appsignal.config.language_integration", "elixir"},
+      {"appsignal.config.language_integration", "elixir-#{@version}"},
       {"service.name", if(blank?(config[:service_name]), do: "app", else: config[:service_name])},
       {"host.name", hostname(config)},
       {"service.instance.id", instance_id()},

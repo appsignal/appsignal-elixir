@@ -5,6 +5,8 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
     import AppsignalTest.Collector
     alias AppsignalTest.{HTTPServer, Runner}
 
+    @language_integration "elixir-#{Application.spec(:appsignal, :vsn)}"
+
     setup do
       start_supervised!(HTTPServer)
       :ok
@@ -23,7 +25,8 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       assert %{
                "appsignal.config.name" => "AppSignal runner",
                "appsignal.config.environment" => "test",
-               "appsignal.config.push_api_key" => "00000000-0000-0000-0000-000000000000"
+               "appsignal.config.push_api_key" => "00000000-0000-0000-0000-000000000000",
+               "appsignal.config.language_integration" => @language_integration
              } = resource(exports)
     end
 
