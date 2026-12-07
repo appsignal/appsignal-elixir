@@ -53,7 +53,10 @@ defmodule Appsignal do
 
     attach_phoenix()
 
+    # The OpenTelemetry SDK stops last, after the processes that end spans.
     children = [
+      Appsignal.OpenTelemetry.SDK,
+      Appsignal.OpenTelemetry.SDKWatcher,
       {Appsignal.Tracer, []},
       {Appsignal.Monitor, []},
       {Appsignal.Probes, []},
@@ -90,7 +93,11 @@ defmodule Appsignal do
     # `Appsignal.Config`.
     spawn(fn ->
       Appsignal.Nif.stop()
+      _ = Supervisor.terminate_child(Appsignal.Supervisor, Appsignal.OpenTelemetry.SDKWatcher)
+      _ = Supervisor.terminate_child(Appsignal.Supervisor, Appsignal.OpenTelemetry.SDK)
       initialize()
+      _ = Supervisor.restart_child(Appsignal.Supervisor, Appsignal.OpenTelemetry.SDK)
+      _ = Supervisor.restart_child(Appsignal.Supervisor, Appsignal.OpenTelemetry.SDKWatcher)
     end)
 
     :ok
@@ -127,6 +134,8 @@ defmodule Appsignal do
         else
           log_nif_loading_error()
         end
+
+        Appsignal.OpenTelemetry.start()
 
       {{:error, :invalid_config}, true} ->
         Appsignal.IntegrationLogger.warn(

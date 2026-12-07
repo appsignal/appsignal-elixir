@@ -86,7 +86,8 @@ defmodule Appsignal.Transmitter do
     |> Enum.map_join("\n", &Jason.encode!/1)
   end
 
-  defp ssl_options do
+  @doc false
+  def ssl_options do
     ca_file_path = Appsignal.Config.ca_file_path()
 
     result =

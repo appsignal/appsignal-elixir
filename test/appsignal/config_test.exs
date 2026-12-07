@@ -507,6 +507,11 @@ defmodule Appsignal.ConfigTest do
                with_config(%{ca_file_path: "/foo/bar/baz.ca"}, &init_config/0)
     end
 
+    test "collector_endpoint" do
+      assert %{collector_endpoint: "http://localhost:8099"} =
+               with_config(%{collector_endpoint: "http://localhost:8099"}, &init_config/0)
+    end
+
     test "cpu_count" do
       assert %{cpu_count: 1.5} =
                with_config(%{cpu_count: 1.5}, &init_config/0)
@@ -666,6 +671,10 @@ defmodule Appsignal.ConfigTest do
                with_config(%{send_session_data: false}, &init_config/0)
     end
 
+    test "service_name" do
+      assert %{service_name: "web"} = with_config(%{service_name: "web"}, &init_config/0)
+    end
+
     test "skip_session_data" do
       config = %{skip_session_data: true}
 
@@ -783,6 +792,13 @@ defmodule Appsignal.ConfigTest do
                %{"APPSIGNAL_CA_FILE_PATH" => "/foo/bar/baz.ca"},
                &init_config/0
              ) == default_configuration() |> Map.put(:ca_file_path, "/foo/bar/baz.ca")
+    end
+
+    test "collector_endpoint" do
+      assert with_env(
+               %{"APPSIGNAL_COLLECTOR_ENDPOINT" => "http://localhost:8099"},
+               &init_config/0
+             ) == default_configuration() |> Map.put(:collector_endpoint, "http://localhost:8099")
     end
 
     test "cpu_count" do
@@ -1042,6 +1058,13 @@ defmodule Appsignal.ConfigTest do
                default_configuration()
                |> Map.put(:send_session_data, false)
                |> Map.put(:skip_session_data, true)
+    end
+
+    test "service_name" do
+      assert with_env(
+               %{"APPSIGNAL_SERVICE_NAME" => "web"},
+               &init_config/0
+             ) == default_configuration() |> Map.put(:service_name, "web")
     end
 
     test "skip_session_data" do
@@ -1381,6 +1404,7 @@ defmodule Appsignal.ConfigTest do
           assert Nif.env_get("_APPSIGNAL_DEBUG_LOGGING") == ~c"true"
           assert Nif.env_get("_APPSIGNAL_DNS_SERVERS") == ~c"8.8.8.8,8.8.4.4"
           assert Nif.env_get("_APPSIGNAL_ENABLE_HOST_METRICS") == ~c"false"
+          assert Nif.env_get("_APPSIGNAL_ENABLE_OPENTELEMETRY_HTTP") == ~c"false"
           assert Nif.env_get("_APPSIGNAL_APP_ENV") == ~c"prod"
           assert Nif.env_get("_APPSIGNAL_HOSTNAME") == ~c"My hostname"
           assert Nif.env_get("_APPSIGNAL_HOST_ROLE") == ~c"host role"

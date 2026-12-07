@@ -1,6 +1,10 @@
 ---
 language: elixir
 repo: "https://github.com/appsignal/appsignal-elixir"
+packages:
+  appsignal: "."
+  appsignal_opentelemetry: "packages/opentelemetry"
+version_lock: true
 clean:
   post: |
     rm -rf c_src/appsignal-agent c_src/appsignal.* c_src/libappsignal.*
