@@ -1,5 +1,5 @@
-# HTTPoison, Plug and Phoenix are not dependencies of this package. Without
-# them installed, the calls its integrations make into them are unknown, so
+# HTTPoison, OpenTelemetry, Plug and Phoenix are not dependencies of this
+# package. Without them installed, the calls it makes into them are unknown, so
 # each group applies only when its library is not installed.
 unless_installed = fn app, ignores ->
   case Application.load(app) do
@@ -16,6 +16,9 @@ List.flatten([
   unless_installed.(:plug, [
     {"lib/appsignal/plug.ex", :unknown_function},
     {"lib/appsignal/plug/metadata.ex", :unknown_function}
+  ]),
+  unless_installed.(:opentelemetry, [
+    {"lib/appsignal/opentelemetry/sdk.ex", :unknown_function}
   ]),
   unless_installed.(:phoenix, [
     {"lib/appsignal/phoenix/template/eex_engine.ex", :unknown_function},

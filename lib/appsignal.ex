@@ -53,7 +53,10 @@ defmodule Appsignal do
 
     attach_phoenix()
 
+    # The OpenTelemetry SDK stops last, after the processes that end spans.
     children = [
+      Appsignal.OpenTelemetry.SDK,
+      Appsignal.OpenTelemetry.SDKWatcher,
       {Appsignal.Tracer, []},
       {Appsignal.Monitor, []},
       {Appsignal.Probes, []},
@@ -80,7 +83,6 @@ defmodule Appsignal do
   @doc false
   def stop(_state) do
     Appsignal.IntegrationLogger.debug("AppSignal stopping.")
-    Appsignal.OpenTelemetry.stop()
   end
 
   @doc false
@@ -91,8 +93,11 @@ defmodule Appsignal do
     # `Appsignal.Config`.
     spawn(fn ->
       Appsignal.Nif.stop()
-      Appsignal.OpenTelemetry.stop()
+      _ = Supervisor.terminate_child(Appsignal.Supervisor, Appsignal.OpenTelemetry.SDKWatcher)
+      _ = Supervisor.terminate_child(Appsignal.Supervisor, Appsignal.OpenTelemetry.SDK)
       initialize()
+      _ = Supervisor.restart_child(Appsignal.Supervisor, Appsignal.OpenTelemetry.SDK)
+      _ = Supervisor.restart_child(Appsignal.Supervisor, Appsignal.OpenTelemetry.SDKWatcher)
     end)
 
     :ok

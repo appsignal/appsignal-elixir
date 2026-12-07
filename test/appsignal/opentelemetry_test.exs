@@ -8,10 +8,7 @@ defmodule Appsignal.OpenTelemetryTest do
   setup do
     start_supervised!(Appsignal.FakeNif)
 
-    on_exit(fn ->
-      OpenTelemetry.stop()
-      OpenTelemetry.start(%{})
-    end)
+    on_exit(fn -> OpenTelemetry.start(%{}) end)
   end
 
   defp start(config) do
@@ -28,7 +25,7 @@ defmodule Appsignal.OpenTelemetryTest do
   describe "without a collector endpoint" do
     test "uses the agent" do
       assert start(%{}) == {:agent, ""}
-      refute started?(:opentelemetry)
+      assert OpenTelemetry.SDK.start_link() == :ignore
     end
 
     test "uses the agent with a blank endpoint" do
@@ -61,23 +58,16 @@ defmodule Appsignal.OpenTelemetryTest do
 
       test "starts OpenTelemetry and uses the collector" do
         assert {:collector, _log} = start(%{collector_endpoint: @endpoint})
+        start_supervised!(OpenTelemetry.SDK)
 
-        assert started?(:opentelemetry)
+        assert is_pid(Process.whereis(:opentelemetry_sup))
+        refute started?(:opentelemetry)
         assert started?(:opentelemetry_exporter)
         assert Application.get_env(:opentelemetry_exporter, :otlp_endpoint) == @endpoint
         assert Application.get_env(:opentelemetry_exporter, :otlp_protocol) == :http_protobuf
 
         assert Application.get_env(:opentelemetry_exporter, :ssl_options)[:cacertfile] ==
                  Appsignal.Config.ca_file_path()
-      end
-
-      test "stops OpenTelemetry and uses the agent when stopped" do
-        start(%{collector_endpoint: @endpoint})
-
-        assert OpenTelemetry.stop() == :ok
-        assert OpenTelemetry.mode() == :agent
-        refute started?(:opentelemetry)
-        refute started?(:opentelemetry_exporter)
       end
 
       test "uses the agent when OpenTelemetry was started before AppSignal" do

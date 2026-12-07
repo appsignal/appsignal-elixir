@@ -25,16 +25,6 @@ defmodule Appsignal.OpenTelemetry do
     mode
   end
 
-  @spec stop() :: :ok
-  def stop do
-    if mode() == :collector do
-      :persistent_term.put(@mode, :agent)
-      stop_sdk()
-    end
-
-    :ok
-  end
-
   defp detect(config) do
     cond do
       blank?(config[:collector_endpoint]) ->
@@ -78,11 +68,11 @@ defmodule Appsignal.OpenTelemetry do
       options -> Application.put_env(:opentelemetry_exporter, :ssl_options, options)
     end
 
-    with {:ok, _} <- Application.ensure_all_started(:opentelemetry_exporter),
-         {:ok, _} <- Application.ensure_all_started(:opentelemetry) do
-      IntegrationLogger.debug("AppSignal is sending its data to the collector at #{endpoint}.")
-      :collector
-    else
+    case Application.ensure_all_started(:opentelemetry_exporter) do
+      {:ok, _} ->
+        IntegrationLogger.debug("AppSignal is sending its data to the collector at #{endpoint}.")
+        :collector
+
       {:error, reason} ->
         IntegrationLogger.error(
           "AppSignal is sending its data to the agent instead of the collector in " <>
@@ -92,21 +82,6 @@ defmodule Appsignal.OpenTelemetry do
         )
 
         :agent
-    end
-  end
-
-  # When the VM stops, the application controller refuses calls to stop an
-  # application. It stops the OpenTelemetry applications itself after this
-  # one, as they finished starting before it.
-  defp stop_sdk do
-    case :init.get_status() do
-      {:stopping, _} ->
-        :ok
-
-      _ ->
-        _ = Application.stop(:opentelemetry)
-        _ = Application.stop(:opentelemetry_exporter)
-        :ok
     end
   end
 
