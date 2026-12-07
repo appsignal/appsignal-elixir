@@ -16,9 +16,9 @@ defmodule AppsignalOpentelemetry.MixProject do
     ]
   end
 
+  # A plain `mix hex.publish` builds the docs first, which compiles appsignal.
   # With the :hex option, Mix builds appsignal without its own dependencies,
-  # so the docs a full `mix hex.publish` builds cannot compile. Publish the
-  # package only.
+  # so that fails. Publish the package only.
   defp aliases do
     ["hex.publish": "hex.publish package"]
   end
