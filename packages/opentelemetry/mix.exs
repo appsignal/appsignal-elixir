@@ -48,12 +48,14 @@ defmodule AppsignalOpentelemetry.MixProject do
     [included_applications: [:opentelemetry, :opentelemetry_exporter]]
   end
 
+  # AppSignal starts the SDK and exports through internals of these packages,
+  # so the requirements admit only the releases its tests run with.
   defp deps do
     [
       appsignal(),
-      {:opentelemetry, "~> 1.5"},
-      {:opentelemetry_api, "~> 1.4"},
-      {:opentelemetry_exporter, "~> 1.8"}
+      {:opentelemetry, "~> 1.7.0"},
+      {:opentelemetry_api, "~> 1.5.0"},
+      {:opentelemetry_exporter, "~> 1.11.0"}
     ]
   end
 
