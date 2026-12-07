@@ -229,7 +229,8 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       end
 
       # The SDK's tracer provider runs once its start function has returned,
-      # which its supervisor answers for only after it has started it.
+      # which its supervisor answers for only after it has started it. A reload
+      # can stop that supervisor while this asks it.
       defp opentelemetry do
         case sdk_supervisor() do
           :undefined ->
@@ -241,6 +242,8 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
             |> List.keyfind(:opentelemetry, 0)
             |> elem(1)
         end
+      catch
+        :exit, _reason -> :undefined
       end
 
       # Makes OpenTelemetry's own supervisor give up, by crashing one of its
@@ -274,9 +277,16 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         supervisor = Process.whereis(Appsignal.Supervisor)
         sdk_supervisor = sdk_supervisor()
 
+        {_id, watcher, _type, _modules} =
+          supervisor
+          |> Supervisor.which_children()
+          |> List.keyfind(OpenTelemetry.SDKWatcher, 0)
+
         log =
           capture_integration_log(fn ->
             ExUnit.CaptureLog.capture_log(fn ->
+              ref = Process.monitor(watcher)
+
               Enum.each(1..4, fn _ ->
                 if Process.whereis(:otel_resource_detector), do: crash_opentelemetry()
 
@@ -285,13 +295,15 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
                            Process.alive?(sdk_supervisor)
                 end)
               end)
+
+              assert_receive {:DOWN, ^ref, :process, ^watcher, :normal}, 5_000
             end)
           end)
 
         assert log =~ "[ERROR] OpenTelemetry stopped: :shutdown. It crashed too often"
         give_ups = length(String.split(log, "crashed too often"))
         refute Process.alive?(sdk_supervisor)
-        assert sdk_supervisor() == :undefined
+        until(fn -> assert sdk_supervisor() == :undefined end)
         assert OpenTelemetry.mode() == :collector
         assert Process.whereis(Appsignal.Supervisor) == supervisor
         assert List.keymember?(Application.started_applications(), :appsignal, 0)
