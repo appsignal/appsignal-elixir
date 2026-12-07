@@ -101,6 +101,32 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       until(fn -> assert spans(exports()) == ["proxied span"] end)
     end
 
+    defmodule SlowExporter do
+      def init(test) do
+        Process.sleep(100)
+        send(test, :exporter_initialized)
+        {:ok, test}
+      end
+
+      def export(_type, _table, _resource, _test), do: :ok
+      def shutdown(_test), do: :ok
+    end
+
+    test "starts OpenTelemetry once it has set up its exporter" do
+      capture_integration_log(fn ->
+        send(self(), {:mode, OpenTelemetry.start(%{collector_endpoint: HTTPServer.url("")})})
+      end)
+
+      assert_received {:mode, :collector}
+
+      Application.put_env(:opentelemetry, :processors, [
+        {:otel_batch_processor, %{exporter: {SlowExporter, self()}}}
+      ])
+
+      start_supervised!(OpenTelemetry.SDK)
+      assert_received :exporter_initialized
+    end
+
     describe "when AppSignal stops while the VM keeps running" do
       setup do
         config = Application.get_env(:appsignal, :config)

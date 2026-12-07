@@ -47,6 +47,7 @@ defmodule Appsignal.OpenTelemetry.SDK do
   def start_opentelemetry do
     case :opentelemetry_app.start(:normal, []) do
       {:ok, sdk} ->
+        await_exporter()
         {:ok, sdk}
 
       {:error, reason} ->
@@ -58,5 +59,17 @@ defmodule Appsignal.OpenTelemetry.SDK do
 
         :ignore
     end
+  end
+
+  # The span processor sets up its exporter after it has started, which loads
+  # the exporter's application through the application controller. Before OTP
+  # 29 the controller answers no call while it stops an application, so a stop
+  # of AppSignal before then leaves the processor waiting until its supervisor
+  # kills it, five seconds later.
+  defp await_exporter do
+    _ = :sys.get_state(:otel_batch_processor_global)
+    :ok
+  catch
+    :exit, _reason -> :ok
   end
 end
