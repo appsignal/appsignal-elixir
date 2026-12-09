@@ -329,8 +329,16 @@ defmodule GenerateCI do
          setup_beam("${{matrix.elixir}}", "${{matrix.otp}}"),
          checkout(),
          [name: "Run tests", run: "script/test #{set}"]
-       ]
+       ] ++ release_steps(matrix, set)
      ]}
+  end
+
+  defp release_steps(matrix, set) do
+    if set in matrix[:release] do
+      [[name: "Run release tests", run: "script/test #{set} --only release"]]
+    else
+      []
+    end
   end
 
   # A single job that depends on every other one, to require as the status

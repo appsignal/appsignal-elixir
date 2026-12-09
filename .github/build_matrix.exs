@@ -32,5 +32,11 @@
     phoenix: [elixir: "< 1.15"],
     # HTTPoison 3 depends on hackney 4, which needs OTP 27.
     httpoison: [otp: "< 27"]
-  ]
+  ],
+
+  # The sets whose test jobs also run the release tests, which build
+  # test/release as a release and boot it: none, which boots in agent mode,
+  # and collector, which boots in collector mode. The other sets add libraries
+  # AppSignal integrates with, which do not change how it boots.
+  release: ["none", "collector"]
 ]

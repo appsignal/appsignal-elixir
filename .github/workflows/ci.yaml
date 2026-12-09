@@ -250,6 +250,8 @@ jobs:
         uses: actions/checkout@v4
       - name: Run tests
         run: script/test none
+      - name: Run release tests
+        run: script/test none --only release
 
   test_absinthe:
     name: test (absinthe, ${{matrix.elixir}}, OTP ${{matrix.otp}})
@@ -361,6 +363,8 @@ jobs:
         uses: actions/checkout@v4
       - name: Run tests
         run: script/test collector
+      - name: Run release tests
+        run: script/test collector --only release
 
   test_ecto:
     name: test (ecto, ${{matrix.elixir}}, OTP ${{matrix.otp}})
