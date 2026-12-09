@@ -8,6 +8,14 @@ defmodule Appsignal.CheckIn.Scheduler.Debounce do
             System
           )
 
+  def schedule_transmission(last_transmission_milliseconds) do
+    Process.send_after(
+      self(),
+      :transmit,
+      milliseconds_until_next_transmission(last_transmission_milliseconds)
+    )
+  end
+
   def milliseconds_until_next_transmission(nil), do: @initial_debounce_milliseconds
 
   def milliseconds_until_next_transmission(last_transmission_milliseconds) do
@@ -133,11 +141,7 @@ defmodule Appsignal.CheckIn.Scheduler do
   end
 
   defp schedule_transmission(%{events: []} = state) do
-    Process.send_after(
-      self(),
-      :transmit,
-      @debounce.milliseconds_until_next_transmission(state.last_transmission_milliseconds)
-    )
+    @debounce.schedule_transmission(state.last_transmission_milliseconds)
   end
 
   defp schedule_transmission(_state) do

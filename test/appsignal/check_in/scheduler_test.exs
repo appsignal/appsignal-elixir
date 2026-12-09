@@ -66,6 +66,8 @@ defmodule Appsignal.CheckInSchedulerTest do
 
   describe "schedule/1" do
     test "it stores a cron check-in event to be transmitted" do
+      FakeDebounce.set_debounce(:never)
+
       cron = Cron.new("cron-checkin-name")
 
       Cron.start(cron)
@@ -86,6 +88,8 @@ defmodule Appsignal.CheckInSchedulerTest do
     end
 
     test "it does not store redundant events" do
+      FakeDebounce.set_debounce(:never)
+
       cron = Cron.new("cron-checkin-name")
 
       Cron.start(cron)
@@ -213,10 +217,9 @@ defmodule Appsignal.CheckInSchedulerTest do
     end
 
     test "it transmits the stored events when it receives a shutdown signal" do
-      # Set a really long debounce time to ensure that the transmission that
-      # is taking place is the one triggered by the shutdown signal.
-      # The `until/1` call below will time out waiting for this debounce.
-      FakeDebounce.set_debounce(10_000)
+      # Schedule no transmission, so that the one taking place is the one
+      # the shutdown signal triggers.
+      FakeDebounce.set_debounce(:never)
 
       cron = Cron.new("cron-checkin-name")
 
