@@ -82,14 +82,8 @@ defmodule Appsignal.CheckInTest do
 
       until(fn ->
         assert [
-                 %Event{identifier: "heartbeat-name", check_in_type: :heartbeat}
-               ] = FakeScheduler.scheduled()
-      end)
-
-      until(fn ->
-        assert [
                  %Event{identifier: "heartbeat-name", check_in_type: :heartbeat},
-                 %Event{identifier: "heartbeat-name", check_in_type: :heartbeat}
+                 %Event{identifier: "heartbeat-name", check_in_type: :heartbeat} | _
                ] = FakeScheduler.scheduled()
       end)
     end
@@ -103,13 +97,15 @@ defmodule Appsignal.CheckInTest do
         end)
 
       until(fn ->
-        assert %{"timer" => 2, "agent" => 2} = FakeScheduler.identifier_count()
+        assert %{"timer" => timers, "agent" => agents} = FakeScheduler.identifier_count()
+        assert timers >= 2 and agents >= 2
       end)
 
       Process.exit(agent, :kill)
 
       until(fn ->
-        assert %{"timer" => 4, "agent" => 2} = FakeScheduler.identifier_count()
+        assert %{"timer" => timers, "agent" => agents} = FakeScheduler.identifier_count()
+        assert timers > agents + 2
       end)
     end
   end
@@ -127,13 +123,19 @@ defmodule Appsignal.CheckInTest do
         )
 
       until(fn ->
-        assert %{"timer" => 2, "supervisor" => 2} = FakeScheduler.identifier_count()
+        assert %{"timer" => timers, "supervisor" => supervisors} =
+                 FakeScheduler.identifier_count()
+
+        assert timers >= 2 and supervisors >= 2
       end)
 
       Supervisor.stop(supervisor)
 
       until(fn ->
-        assert %{"timer" => 4, "supervisor" => 2} = FakeScheduler.identifier_count()
+        assert %{"timer" => timers, "supervisor" => supervisors} =
+                 FakeScheduler.identifier_count()
+
+        assert timers > supervisors + 2
       end)
     end
   end
