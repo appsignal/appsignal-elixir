@@ -53,6 +53,31 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       :otel_counter.add(:otel_ctx.get_current(), meter, name, value, %{"tag" => "value"})
     end
 
+    defp lose_provider(supervisor, provider) do
+      pid = Process.whereis(supervisor)
+
+      until(
+        fn ->
+          if Process.whereis(supervisor) == pid do
+            if running = Process.whereis(provider), do: Process.exit(running, :kill)
+            flunk("OpenTelemetry has not given up on #{provider}")
+          end
+        end,
+        5_000
+      )
+    end
+
+    defp exported_span?(tracer, name) do
+      :otel_span.end_span(:otel_tracer.start_span(tracer, name, %{}))
+      :otel_tracer_provider.force_flush()
+
+      receive do
+        {:span, _span} -> true
+      after
+        1_000 -> false
+      end
+    end
+
     test "sends the spans it holds to the collector when shut down" do
       start(%{
         collector_endpoint: HTTPServer.url(""),
@@ -158,6 +183,91 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       assert Process.whereis(:opentelemetry_experimental_sup) == metrics_sdk
     end
 
+    test "records metrics again after the meter provider crashes too often" do
+      CollectorMode.start()
+      metrics_sdk = Process.whereis(:opentelemetry_experimental_sup)
+
+      log =
+        capture_integration_log(fn ->
+          ExUnit.CaptureLog.capture_log(fn ->
+            lose_provider(:otel_meter_provider_sup, :otel_meter_provider_global)
+
+            await_restart(
+              Process.whereis(OpenTelemetry.SDK),
+              :opentelemetry_experimental,
+              metrics_sdk
+            )
+          end)
+        end)
+
+      add_to_counter(:counter, 2)
+      assert %{"counter" => _counter} = CollectorMode.metrics()
+
+      assert log =~
+               "[WARNING] OpenTelemetry's meter provider stopped: :shutdown. " <>
+                 "AppSignal restarts OpenTelemetry."
+    end
+
+    # A tracer fetched while OpenTelemetry restarts stays a no-op tracer, so
+    # this one is fetched before.
+    test "sends spans again after the tracer provider crashes too often" do
+      CollectorMode.start()
+      tracer = :opentelemetry.get_tracer(:appsignal_test)
+      sdk = Process.whereis(:opentelemetry_sup)
+
+      ExUnit.CaptureLog.capture_log(fn ->
+        lose_provider(:otel_tracer_provider_sup, :otel_tracer_provider_global)
+        await_restart(Process.whereis(OpenTelemetry.SDK), :opentelemetry, sdk)
+      end)
+
+      assert exported_span?(tracer, "span after the crashes")
+    end
+
+    test "sends spans again after the tracer provider crashes once" do
+      CollectorMode.start()
+      tracer = :opentelemetry.get_tracer(:appsignal_test)
+      sdk = Process.whereis(:opentelemetry_sup)
+
+      log =
+        capture_integration_log(fn ->
+          ExUnit.CaptureLog.capture_log(fn ->
+            Process.exit(Process.whereis(:otel_tracer_provider_global), :kill)
+            await_restart(Process.whereis(OpenTelemetry.SDK), :opentelemetry, sdk)
+          end)
+        end)
+
+      assert exported_span?(tracer, "span from a tracer fetched before the crash")
+      assert exported_span?(:opentelemetry.get_tracer(), "span from the default tracer")
+
+      assert log =~
+               "[WARNING] OpenTelemetry's tracer provider stopped: :killed. " <>
+                 "AppSignal restarts OpenTelemetry."
+    end
+
+    test "sends spans again after the span processor crashes too often" do
+      CollectorMode.start()
+      tracer = :opentelemetry.get_tracer(:appsignal_test)
+      sdk = Process.whereis(:opentelemetry_sup)
+      processors = Process.whereis(:otel_span_processor_sup_global)
+
+      log =
+        capture_integration_log(fn ->
+          ExUnit.CaptureLog.capture_log(fn ->
+            processor = Process.whereis(:otel_batch_processor_global)
+            Process.exit(processor, :kill)
+            await_restart(processors, :undefined, processor)
+            Process.exit(Process.whereis(:otel_batch_processor_global), :kill)
+            await_restart(Process.whereis(OpenTelemetry.SDK), :opentelemetry, sdk)
+          end)
+        end)
+
+      assert exported_span?(tracer, "span after the crashes")
+
+      assert log =~
+               "[WARNING] OpenTelemetry's span processors stopped: :shutdown. " <>
+                 "AppSignal restarts OpenTelemetry."
+    end
+
     test "runs OpenTelemetry in AppSignal's supervisor, and stops it without a give-up" do
       start(%{collector_endpoint: HTTPServer.url("")})
       assert [sdk, watcher] = sdk_children()
@@ -166,6 +276,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       log = capture_integration_log(&stop_sdk/0)
 
       refute log =~ "crashed too often"
+      refute log =~ "AppSignal restarts OpenTelemetry"
       assert sdk_children() == [:undefined, :undefined]
     end
 
@@ -593,6 +704,36 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         assert Process.whereis(Appsignal.Metrics.OpenTelemetry) == nil
         assert OpenTelemetry.mode() == :collector
         assert Process.whereis(Appsignal.Supervisor) == supervisor
+        assert List.keymember?(Application.started_applications(), :appsignal, 0)
+      end
+
+      test "gives up on OpenTelemetry when it keeps losing the meter provider", %{
+        config: config
+      } do
+        restart_appsignal(config)
+        sdk_supervisor = sdk_supervisor()
+        [_sdk, watcher] = sdk_children()
+
+        log =
+          capture_integration_log(fn ->
+            ExUnit.CaptureLog.capture_log(fn ->
+              ref = Process.monitor(watcher)
+
+              Enum.each(1..4, fn _ ->
+                metrics_sdk = Process.whereis(:opentelemetry_experimental_sup)
+                lose_provider(:otel_meter_provider_sup, :otel_meter_provider_global)
+                await_restart(sdk_supervisor, :opentelemetry_experimental, metrics_sdk)
+              end)
+
+              assert_receive {:DOWN, ^ref, :process, ^watcher, :normal}, 5_000
+            end)
+          end)
+
+        assert log =~ "[ERROR] OpenTelemetry stopped: :shutdown. It crashed too often"
+        refute Process.alive?(sdk_supervisor)
+        assert Process.whereis(:opentelemetry_sup) == nil
+        assert Process.whereis(:opentelemetry_experimental_sup) == nil
+        assert OpenTelemetry.mode() == :collector
         assert List.keymember?(Application.started_applications(), :appsignal, 0)
       end
 
