@@ -1,5 +1,7 @@
 # The OpenTelemetry packages collector mode sends data with, and the libraries
 # AppsignalTest.HTTPServer runs on, which receives that data in the tests.
+# Added on top of a set by its `-collector` variant, such as `ecto-collector`,
+# or of no set by `none-collector`; not a set itself.
 {server, _binding} = Code.eval_file("test/deps/shared/http_server.exs")
 
 # test/app installs them through appsignal_opentelemetry, as applications do,
