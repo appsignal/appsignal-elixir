@@ -51,6 +51,14 @@ defmodule AppsignalTest.OTLP do
     for %{value: {_type, value}} = point <- points, do: {value, attributes(point)}
   end
 
+  @doc """
+  The data point of a gauge, sum or histogram, as `metrics/1` returns it,
+  whose attributes are `attributes`, or nil.
+  """
+  def point({_type, %{data_points: points}}, attributes) do
+    Enum.find(points, &(attributes(&1) == attributes))
+  end
+
   @doc "The attributes of a resource or data point, by key."
   def attributes(%{attributes: attributes}) do
     Map.new(attributes, fn %{key: key, value: %{value: {_type, value}}} -> {key, value} end)

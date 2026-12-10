@@ -51,6 +51,7 @@ if Appsignal.Dependencies.present?(:oban) do
     alias Appsignal.Test.Repo
     alias AppsignalTest.Ecto.{Database, Migration}
     alias AppsignalTest.Oban.Worker
+    alias AppsignalTest.OTLP
 
     @worker "AppsignalTest.Oban.Worker"
     @perform "AppsignalTest.Oban.Worker#perform"
@@ -344,6 +345,46 @@ if Appsignal.Dependencies.present?(:oban) do
                  {:increment_counter, "oban_job_count", 1.0, {:ok, ~c({"state":"failure"})}}
                ]
       end
+
+      @tag mode: :collector
+      test "in collector mode" do
+        CollectorMode.start()
+        run(%{result: "ok"})
+        run(%{result: "raise"})
+
+        assert {:sum, %{data_points: [_, _, _, _, _, _, _, _], is_monotonic: false}} =
+                 count = CollectorMode.metrics()["oban_job_count"]
+
+        assert %{value: {:as_double, 1.0}} =
+                 OTLP.point(count, %{
+                   "worker" => @worker,
+                   "queue" => "default",
+                   "state" => "success"
+                 })
+
+        assert %{value: {:as_double, 1.0}} =
+                 OTLP.point(count, %{"worker" => @worker, "state" => "success"})
+
+        assert %{value: {:as_double, 1.0}} =
+                 OTLP.point(count, %{"queue" => "default", "state" => "success"})
+
+        assert %{value: {:as_double, 1.0}} = OTLP.point(count, %{"state" => "success"})
+
+        assert %{value: {:as_double, 1.0}} =
+                 OTLP.point(count, %{
+                   "worker" => @worker,
+                   "queue" => "default",
+                   "state" => "failure"
+                 })
+
+        assert %{value: {:as_double, 1.0}} =
+                 OTLP.point(count, %{"worker" => @worker, "state" => "failure"})
+
+        assert %{value: {:as_double, 1.0}} =
+                 OTLP.point(count, %{"queue" => "default", "state" => "failure"})
+
+        assert %{value: {:as_double, 1.0}} = OTLP.point(count, %{"state" => "failure"})
+      end
     end
 
     describe "the duration of a job recorded" do
@@ -363,6 +404,23 @@ if Appsignal.Dependencies.present?(:oban) do
                   {:ok, ~c({"worker":"AppsignalTest.Oban.Worker"})}}
                ] = Test.Nif.metrics("oban_job_duration")
       end
+
+      @tag mode: :collector
+      test "in collector mode" do
+        CollectorMode.start()
+        run(%{result: "ok"})
+
+        assert {:histogram, %{data_points: [_, _, _]}} =
+                 duration = CollectorMode.metrics()["oban_job_duration"]
+
+        assert %{count: 1, sum: sum} =
+                 OTLP.point(duration, %{"worker" => @worker, "state" => "success"})
+
+        assert %{count: 1, sum: ^sum} =
+                 OTLP.point(duration, %{"worker" => @worker, "hostname" => "Bobs-MBP.example.com"})
+
+        assert %{count: 1, sum: ^sum} = OTLP.point(duration, %{"worker" => @worker})
+      end
     end
 
     describe "the time a job waited in its queue recorded" do
@@ -376,6 +434,17 @@ if Appsignal.Dependencies.present?(:oban) do
                  {:add_distribution_value, "oban_job_queue_time", _queue_time,
                   {:ok, ~c({"queue":"default"})}}
                ] = Test.Nif.metrics("oban_job_queue_time")
+      end
+
+      @tag mode: :collector
+      test "in collector mode" do
+        CollectorMode.start()
+        run(%{result: "ok"})
+
+        assert {:histogram, %{data_points: [_]}} =
+                 queue_time = CollectorMode.metrics()["oban_job_queue_time"]
+
+        assert %{count: 1} = OTLP.point(queue_time, %{"queue" => "default"})
       end
     end
 

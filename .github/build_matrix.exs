@@ -37,7 +37,7 @@
   # The sets that also run in collector mode, as their `-collector` variant,
   # which adds the OpenTelemetry packages in test/deps/shared/collector.exs,
   # on the versions the set runs on. `none` runs with those packages only.
-  collector: ["none"],
+  collector: ["none", "ecto", "oban"],
 
   # The sets whose test jobs also run the release tests, which build
   # test/release as a release and boot it: none, which boots in agent mode,
