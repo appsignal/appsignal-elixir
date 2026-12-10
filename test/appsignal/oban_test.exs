@@ -45,8 +45,9 @@ if Appsignal.Dependencies.present?(:oban) do
 
   defmodule Appsignal.ObanTest do
     use AppsignalTest.IntegrationCase
+    use AppsignalTest.Modes
     import AppsignalTest.Utils, only: [with_config: 2]
-    alias Appsignal.FakeAppsignal
+    alias Appsignal.Test
     alias Appsignal.Test.Repo
     alias AppsignalTest.Ecto.{Database, Migration}
     alias AppsignalTest.Oban.Worker
@@ -316,54 +317,65 @@ if Appsignal.Dependencies.present?(:oban) do
       end
     end
 
-    describe "the metrics recorded for a job" do
+    describe "the count of jobs recorded" do
       setup :start_oban
 
-      setup do
-        [fake_appsignal: start_supervised!(FakeAppsignal)]
-      end
-
-      test "count jobs by worker, queue and state", %{fake_appsignal: fake_appsignal} do
+      test "in agent mode" do
+        AgentMode.start()
         run(%{result: "ok"})
         run(%{result: "raise"})
 
-        counters = FakeAppsignal.get_counters(fake_appsignal, "oban_job_count")
-
-        for state <- ["success", "failure"] do
-          for tags <- [
-                %{worker: @worker, queue: "default", state: state},
-                %{worker: @worker, state: state},
-                %{queue: "default", state: state},
-                %{state: state}
-              ] do
-            assert %{value: 1} = Enum.find(counters, &(&1.tags == tags))
-          end
-        end
-
-        assert length(counters) == 8
+        assert Test.Nif.metrics("oban_job_count") == [
+                 {:increment_counter, "oban_job_count", 1.0,
+                  {:ok,
+                   ~c({"queue":"default","state":"success","worker":"AppsignalTest.Oban.Worker"})}},
+                 {:increment_counter, "oban_job_count", 1.0,
+                  {:ok, ~c({"state":"success","worker":"AppsignalTest.Oban.Worker"})}},
+                 {:increment_counter, "oban_job_count", 1.0,
+                  {:ok, ~c({"queue":"default","state":"success"})}},
+                 {:increment_counter, "oban_job_count", 1.0, {:ok, ~c({"state":"success"})}},
+                 {:increment_counter, "oban_job_count", 1.0,
+                  {:ok,
+                   ~c({"queue":"default","state":"failure","worker":"AppsignalTest.Oban.Worker"})}},
+                 {:increment_counter, "oban_job_count", 1.0,
+                  {:ok, ~c({"state":"failure","worker":"AppsignalTest.Oban.Worker"})}},
+                 {:increment_counter, "oban_job_count", 1.0,
+                  {:ok, ~c({"queue":"default","state":"failure"})}},
+                 {:increment_counter, "oban_job_count", 1.0, {:ok, ~c({"state":"failure"})}}
+               ]
       end
+    end
 
-      test "record job durations by worker, state and hostname", %{
-        fake_appsignal: fake_appsignal
-      } do
+    describe "the duration of a job recorded" do
+      setup :start_oban
+
+      test "in agent mode" do
+        AgentMode.start()
         run(%{result: "ok"})
 
         assert [
-                 %{tags: %{worker: @worker}, value: duration},
-                 %{tags: %{worker: @worker, hostname: "Bobs-MBP.example.com"}, value: duration},
-                 %{tags: %{worker: @worker, state: "success"}, value: duration}
-               ] = FakeAppsignal.get_distribution_values(fake_appsignal, "oban_job_duration")
-
-        assert is_float(duration) and duration >= 0
+                 {:add_distribution_value, "oban_job_duration", duration,
+                  {:ok, ~c({"state":"success","worker":"AppsignalTest.Oban.Worker"})}},
+                 {:add_distribution_value, "oban_job_duration", duration,
+                  {:ok,
+                   ~c({"hostname":"Bobs-MBP.example.com","worker":"AppsignalTest.Oban.Worker"})}},
+                 {:add_distribution_value, "oban_job_duration", duration,
+                  {:ok, ~c({"worker":"AppsignalTest.Oban.Worker"})}}
+               ] = Test.Nif.metrics("oban_job_duration")
       end
+    end
 
-      test "record the time a job waited in its queue", %{fake_appsignal: fake_appsignal} do
+    describe "the time a job waited in its queue recorded" do
+      setup :start_oban
+
+      test "in agent mode" do
+        AgentMode.start()
         run(%{result: "ok"})
 
-        assert [%{tags: %{queue: "default"}, value: queue_time}] =
-                 FakeAppsignal.get_distribution_values(fake_appsignal, "oban_job_queue_time")
-
-        assert is_float(queue_time) and queue_time >= 0
+        assert [
+                 {:add_distribution_value, "oban_job_queue_time", _queue_time,
+                  {:ok, ~c({"queue":"default"})}}
+               ] = Test.Nif.metrics("oban_job_queue_time")
       end
     end
 
@@ -468,7 +480,7 @@ end
 defmodule Appsignal.Oban.EventTest do
   use ExUnit.Case
   import AppsignalTest.Spans, only: [spans: 0]
-  alias Appsignal.{FakeAppsignal, Span, Test}
+  alias Appsignal.{Span, Test}
 
   @moduletag :skip_env_test_no_nif
 
@@ -477,7 +489,6 @@ defmodule Appsignal.Oban.EventTest do
     start_supervised!(Test.Tracer)
     start_supervised!(Test.Span)
     start_supervised!(Test.Monitor)
-    start_supervised!(FakeAppsignal)
     :ok
   end
 

@@ -1,7 +1,6 @@
 defmodule Appsignal.Ecto do
   @tracer Application.compile_env(:appsignal, :appsignal_tracer, Appsignal.Tracer)
   @span Application.compile_env(:appsignal, :appsignal_span, Appsignal.Span)
-  @appsignal Application.compile_env(:appsignal, :appsignal, Appsignal)
   import Appsignal.Utils, only: [module_name: 1, native_to_milliseconds: 1]
 
   # For each measurement Ecto emits, the tag combinations we want to fan out to.
@@ -93,11 +92,11 @@ defmodule Appsignal.Ecto do
         metric = "ecto_#{key}"
 
         if :hostname in modes do
-          @appsignal.add_distribution_value(metric, ms, hostname_tags)
+          Appsignal.add_distribution_value(metric, ms, hostname_tags)
         end
 
         if :source in modes and source_tags do
-          @appsignal.add_distribution_value(metric, ms, source_tags)
+          Appsignal.add_distribution_value(metric, ms, source_tags)
         end
       end
     end)
