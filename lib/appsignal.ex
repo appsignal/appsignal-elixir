@@ -32,6 +32,7 @@ defmodule Appsignal do
     configure_integrations()
 
     children = [
+      Appsignal.Reloader,
       {Appsignal.Tracer, []},
       {Appsignal.Monitor, []},
       {Appsignal.Probes, []},
@@ -78,17 +79,10 @@ defmodule Appsignal do
 
   @doc false
   def config_change(_changed, _new, _removed) do
-    # Spawn a separate process that reloads the configuration. AppSignal can't
-    # reload it in the same process because the GenServer would continue
-    # calling itself once it reached `Application.put_env` in
-    # `Appsignal.Config`.
-    spawn(fn ->
-      Appsignal.Nif.stop()
-      initialize()
-      configure_integrations()
-    end)
-
-    :ok
+    # The application controller calls this, and a reload calls the
+    # controller through `Application.put_env` in `Appsignal.Config`, so the
+    # reload runs in `Appsignal.Reloader`, without this waiting for it.
+    Appsignal.Reloader.reload()
   end
 
   @doc false

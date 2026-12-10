@@ -42,17 +42,9 @@ defmodule Appsignal.ConfigureIntegrationsTest do
     end
   end
 
-  # `config_change/3` reloads the configuration in a process it spawns, and
-  # returns without waiting for it.
   defp reload do
-    before = Process.list()
     :ok = Appsignal.config_change([], [], [])
-
-    for pid <- Process.list() -- before,
-        Process.info(pid, :initial_call) == {:initial_call, {:erlang, :apply, 2}} do
-      ref = Process.monitor(pid)
-      assert_receive {:DOWN, ^ref, :process, ^pid, _reason}, 5_000
-    end
+    :ok = Appsignal.Reloader.await()
   end
 
   defp handler_ids do
