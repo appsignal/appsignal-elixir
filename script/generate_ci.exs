@@ -4,7 +4,8 @@
 #
 # With --local, runs the test suite as CI does on the installed Elixir
 # version instead: in this project without a dependency set, then in
-# test/app without one and with every set the version is tested with.
+# test/app without one and with every set the version is tested with, and
+# their `-collector` variants the matrix lists.
 #
 #     elixir script/generate_ci.exs --local
 
@@ -69,11 +70,11 @@ defmodule GenerateCI do
     otp = System.otp_release()
 
     sets =
-      for {set, exclusions} <- sets(matrix),
+      for {set, exclusions} <- app_sets(matrix),
           not excluded?(exclusions, row[:elixir], otp),
           do: set
 
-    runs = [:project, "none" | sets]
+    runs = [:project | sets]
 
     failed =
       Enum.reject(runs, fn run ->
@@ -270,17 +271,19 @@ defmodule GenerateCI do
 
   # Compiles once without a dependency set, which checks that the package
   # builds in an application with none of the libraries it integrates with,
-  # and once with each set.
+  # and once with each set and `-collector` variant the tests run with.
   defp lint_compile_job(matrix) do
     [[elixir: elixir, otp: [otp | _]] | _] = matrix[:elixir]
 
     sets =
-      for {set, exclusions} <- sets(matrix), not excluded?(exclusions, elixir, otp), do: set
+      for {set, exclusions} <- app_sets(matrix),
+          not excluded?(exclusions, elixir, otp),
+          do: set
 
     {:lint_compile,
      [
        "runs-on": "ubuntu-latest",
-       strategy: ["fail-fast": false, matrix: [set: ["none" | sets]]],
+       strategy: ["fail-fast": false, matrix: [set: sets]],
        env: [_APPSIGNAL_TEST_DEPS: "${{matrix.set}}"],
        steps: [
          lint_setup_beam(matrix),
@@ -383,8 +386,29 @@ defmodule GenerateCI do
 
   defp deps_get, do: [name: "Get dependencies", run: "mix deps.get"]
 
-  # The dependency sets test/app runs the test suite with, and none.
-  defp app_sets(matrix), do: [{"none", []} | sets(matrix)]
+  # The dependency sets test/app runs the test suite with, and none, each
+  # followed by its `-collector` variant when the matrix lists the set under
+  # `collector`. A variant runs where its set runs.
+  defp app_sets(matrix) do
+    collector = collector_sets(matrix)
+
+    for {set, exclusions} <- [{"none", []} | sets(matrix)],
+        variant <- if(set in collector, do: [set, set <> "-collector"], else: [set]),
+        do: {variant, exclusions}
+  end
+
+  defp collector_sets(matrix) do
+    known = ["none" | Enum.map(sets(matrix), &elem(&1, 0))]
+
+    case matrix[:collector] -- known do
+      [] ->
+        matrix[:collector]
+
+      unknown ->
+        raise "#{@matrix_path} runs sets in collector mode that do not exist: " <>
+                Enum.join(unknown, ", ")
+    end
+  end
 
   defp set_job_id(set), do: String.to_atom("test_" <> String.replace(to_string(set), ".", "_"))
 

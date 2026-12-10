@@ -1,11 +1,13 @@
-# Every library the other sets test against, for the checks that need them
-# installed at once. When sets require different versions of a library, the
-# requirement that reaches the newest version is kept.
+# Every library the other sets test against, and the OpenTelemetry packages
+# their `-collector` variants add, for the checks that need them installed at
+# once. When sets require different versions of a library, the requirement
+# that reaches the newest version is kept.
 deps =
   __DIR__
   |> Path.join("*.exs")
   |> Path.wildcard()
   |> Enum.reject(&(Path.basename(&1) == "all.exs"))
+  |> Kernel.++([Path.join(__DIR__, "shared/collector.exs")])
   |> Enum.flat_map(fn path -> path |> Code.eval_file() |> elem(0) end)
 
 # The versions just around every version a requirement names: one of them is
