@@ -246,6 +246,13 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         :exit, _reason -> :undefined
       end
 
+      defp watcher do
+        Appsignal.Supervisor
+        |> Supervisor.which_children()
+        |> List.keyfind(OpenTelemetry.SDKWatcher, 0)
+        |> elem(1)
+      end
+
       # Makes OpenTelemetry's own supervisor give up, by crashing one of its
       # processes twice.
       defp crash_opentelemetry do
@@ -323,6 +330,24 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         export_span("span after a reload")
         assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
         assert spans(exports()) == ["span after a reload"]
+      end
+
+      test "runs reloads requested back to back one after the other", %{config: config} do
+        restart_appsignal(config)
+        collector_config = Application.get_env(:appsignal, :config)
+
+        log =
+          capture_integration_log(fn ->
+            Application.put_env(:appsignal, :config, config)
+            :ok = Appsignal.config_change([], [], [])
+            Application.put_env(:appsignal, :config, collector_config)
+            :ok = Appsignal.config_change([], [], [])
+            :ok = Appsignal.Reloader.await()
+          end)
+
+        refute log =~ "crashed too often"
+        assert OpenTelemetry.mode() == :collector
+        assert is_pid(sdk_supervisor()) and is_pid(watcher())
       end
 
       test "boots with OpenTelemetry stopped when it fails to start", %{config: config} do
