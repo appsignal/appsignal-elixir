@@ -26,18 +26,36 @@ defmodule Appsignal.FakeDebounce do
     }
   end
 
-  def milliseconds_until_next_transmission(last_transmission_milliseconds) do
-    Agent.update(__MODULE__, fn state ->
-      %{state | last_transmission_milliseconds: last_transmission_milliseconds}
-    end)
+  def schedule_transmission(last_transmission_milliseconds) do
+    debounce =
+      Agent.get_and_update(__MODULE__, fn state ->
+        {state.debounce,
+         %{state | last_transmission_milliseconds: last_transmission_milliseconds}}
+      end)
 
-    Agent.get(__MODULE__, & &1.debounce)
+    if debounce != :never do
+      Process.send_after(self(), :transmit, debounce)
+    end
+  end
+
+  @doc """
+  Makes the check-in scheduler transmit the events it holds, as the timer of
+  a scheduled transmission does. The scheduler handles it after the events
+  the calling process scheduled before.
+  """
+  def transmit do
+    send(Appsignal.CheckIn.Scheduler, :transmit)
+    :ok
   end
 
   def last_transmission_milliseconds do
     Agent.get(__MODULE__, & &1.last_transmission_milliseconds)
   end
 
+  @doc """
+  Sets the milliseconds until a scheduled transmission, or `:never` to schedule
+  none.
+  """
   def set_debounce(debounce) do
     Agent.update(__MODULE__, fn state ->
       %{state | debounce: debounce}

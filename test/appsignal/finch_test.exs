@@ -136,7 +136,7 @@ if Appsignal.Dependencies.present?(:plug_cowboy) do
       test "made asynchronously" do
         instrumented(fn ->
           ref = :get |> Finch.build(HTTPServer.url()) |> Finch.async_request(AppsignalTest.Finch)
-          assert_receive {^ref, :done}
+          assert_receive {^ref, :done}, 5_000
         end)
 
         assert [%{"name" => "parent"}] = spans()

@@ -23,14 +23,10 @@ defmodule Appsignal.ReleaseUpgradeTest do
       with_config(new_config, fn ->
         # Hot reload / upgrade
         :ok = Appsignal.config_change([], [], [])
+        :ok = Appsignal.Reloader.await()
 
-        until(
-          fn ->
-            assert config()[:name] == "AppSignal test suite app v2"
-            assert Nif.env_get("_APPSIGNAL_APP_NAME") == ~c"AppSignal test suite app v2"
-          end,
-          10_000
-        )
+        assert config()[:name] == "AppSignal test suite app v2"
+        assert Nif.env_get("_APPSIGNAL_APP_NAME") == ~c"AppSignal test suite app v2"
       end)
     end)
   end

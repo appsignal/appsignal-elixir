@@ -53,8 +53,10 @@ defmodule Appsignal do
 
     attach_phoenix()
 
-    # The OpenTelemetry SDK stops last, after the processes that end spans.
+    # The reloader stops last, after the SDK it restarts, and the
+    # OpenTelemetry SDK stops after the processes that end spans.
     children = [
+      Appsignal.Reloader,
       Appsignal.OpenTelemetry.SDK,
       Appsignal.OpenTelemetry.SDKWatcher,
       {Appsignal.Tracer, []},
@@ -87,20 +89,10 @@ defmodule Appsignal do
 
   @doc false
   def config_change(_changed, _new, _removed) do
-    # Spawn a separate process that reloads the configuration. AppSignal can't
-    # reload it in the same process because the GenServer would continue
-    # calling itself once it reached `Application.put_env` in
-    # `Appsignal.Config`.
-    spawn(fn ->
-      Appsignal.Nif.stop()
-      _ = Supervisor.terminate_child(Appsignal.Supervisor, Appsignal.OpenTelemetry.SDKWatcher)
-      _ = Supervisor.terminate_child(Appsignal.Supervisor, Appsignal.OpenTelemetry.SDK)
-      initialize()
-      _ = Supervisor.restart_child(Appsignal.Supervisor, Appsignal.OpenTelemetry.SDK)
-      _ = Supervisor.restart_child(Appsignal.Supervisor, Appsignal.OpenTelemetry.SDKWatcher)
-    end)
-
-    :ok
+    # The application controller calls this, and a reload calls the
+    # controller through `Application.put_env` in `Appsignal.Config`, so the
+    # reload runs in `Appsignal.Reloader`, without this waiting for it.
+    Appsignal.Reloader.reload()
   end
 
   @doc false
