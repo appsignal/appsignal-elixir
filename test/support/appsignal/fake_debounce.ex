@@ -38,6 +38,16 @@ defmodule Appsignal.FakeDebounce do
     end
   end
 
+  @doc """
+  Makes the check-in scheduler transmit the events it holds, as the timer of
+  a scheduled transmission does. The scheduler handles it after the events
+  the calling process scheduled before.
+  """
+  def transmit do
+    send(Appsignal.CheckIn.Scheduler, :transmit)
+    :ok
+  end
+
   def last_transmission_milliseconds do
     Agent.get(__MODULE__, & &1.last_transmission_milliseconds)
   end

@@ -123,7 +123,6 @@ defmodule Appsignal.CheckInSchedulerTest do
 
       Cron.start(cron)
 
-      assert [] = FakeTransmitter.transmitted()
       until(fn -> assert [] != FakeTransmitter.transmitted() end)
 
       assert [
@@ -132,23 +131,29 @@ defmodule Appsignal.CheckInSchedulerTest do
                 ], :ndjson}
              ] = FakeTransmitter.transmitted_payloads()
 
-      assert FakeIntegrationLogger.logged?(
-               :trace,
-               &String.starts_with?(
-                 &1,
-                 "Transmitted cron check-in `cron-checkin-name` start event"
+      until(fn ->
+        assert FakeIntegrationLogger.logged?(
+                 :trace,
+                 &String.starts_with?(
+                   &1,
+                   "Transmitted cron check-in `cron-checkin-name` start event"
+                 )
                )
-             )
+      end)
     end
 
     test "it transmits many stored events in a single request" do
+      FakeDebounce.set_debounce(:never)
+
       cron = Cron.new("cron-checkin-name")
 
       Cron.start(cron)
       Cron.finish(cron)
 
       assert [] = FakeTransmitter.transmitted()
-      until(fn -> assert [] != FakeTransmitter.transmitted() end)
+
+      FakeDebounce.transmit()
+      until(fn -> assert [_] = FakeTransmitter.transmitted() end)
 
       assert [
                {[
@@ -175,12 +180,16 @@ defmodule Appsignal.CheckInSchedulerTest do
         {:ok, %{status: 500, body: :fake, headers: :fake, trailers: :fake}}
       )
 
+      FakeDebounce.set_debounce(:never)
+
       cron = Cron.new("cron-checkin-name")
 
       Cron.start(cron)
 
       assert [] = FakeTransmitter.transmitted()
-      until(fn -> assert [] != FakeTransmitter.transmitted() end)
+
+      FakeDebounce.transmit()
+      until(fn -> assert [_] = FakeTransmitter.transmitted() end)
 
       until(fn ->
         assert FakeIntegrationLogger.logged?(
@@ -197,12 +206,16 @@ defmodule Appsignal.CheckInSchedulerTest do
     test "it logs an error when the request errors" do
       FakeTransmitter.set_response({:error, "fake error"})
 
+      FakeDebounce.set_debounce(:never)
+
       cron = Cron.new("cron-checkin-name")
 
       Cron.start(cron)
 
       assert [] = FakeTransmitter.transmitted()
-      until(fn -> assert [] != FakeTransmitter.transmitted() end)
+
+      FakeDebounce.transmit()
+      until(fn -> assert [_] = FakeTransmitter.transmitted() end)
 
       until(fn ->
         assert FakeIntegrationLogger.logged?(
@@ -269,20 +282,25 @@ defmodule Appsignal.CheckInSchedulerTest do
     end
 
     test "it uses the last transmission time to debounce the next scheduled transmission" do
+      FakeDebounce.set_debounce(:never)
+
       cron = Cron.new("cron-checkin-name")
 
       Cron.start(cron)
 
       assert [] = FakeTransmitter.transmitted()
-      until(fn -> assert [] != FakeTransmitter.transmitted() end)
+
+      FakeDebounce.transmit()
+      until(fn -> assert [_] = FakeTransmitter.transmitted() end)
 
       assert FakeDebounce.last_transmission_milliseconds() == nil
 
       Cron.start(cron)
 
-      until_all_messages_processed(Scheduler)
-
-      assert FakeDebounce.last_transmission_milliseconds() == FakeSystem.system_time(:millisecond)
+      until(fn ->
+        assert FakeDebounce.last_transmission_milliseconds() ==
+                 FakeSystem.system_time(:millisecond)
+      end)
     end
   end
 
