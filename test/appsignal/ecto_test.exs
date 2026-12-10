@@ -11,6 +11,7 @@ if Appsignal.Dependencies.present?(:ecto_sql) do
     alias Appsignal.Test
     alias Appsignal.Test.Repo
     alias AppsignalTest.Ecto.{Actor, Character, Database, Movie, OtherRepo}
+    alias AppsignalTest.OTLP
 
     setup do
       Database.start(Repo)
@@ -318,6 +319,34 @@ if Appsignal.Dependencies.present?(:ecto_sql) do
                  {:add_distribution_value, "ecto_total_time", total_time, ^source}
                ] = Test.Nif.metrics("ecto_total_time")
       end
+
+      @tag mode: :collector
+      test "in collector mode" do
+        CollectorMode.start()
+        Repo.all(Movie)
+        metrics = CollectorMode.metrics()
+
+        hostname = %{"hostname" => "Bobs-MBP.example.com", "repo" => "Appsignal.Test.Repo"}
+        source = %{"repo" => "Appsignal.Test.Repo", "source" => "movies"}
+
+        assert {:histogram, %{data_points: [_, _]}} = query_time = metrics["ecto_query_time"]
+        assert %{count: 1, sum: query_sum} = OTLP.point(query_time, hostname)
+        assert %{count: 1, sum: ^query_sum} = OTLP.point(query_time, source)
+
+        assert {:histogram, %{data_points: [_]}} = queue_time = metrics["ecto_queue_time"]
+        assert %{count: 1} = OTLP.point(queue_time, hostname)
+
+        assert {:histogram, %{data_points: [_, _]}} = decode_time = metrics["ecto_decode_time"]
+        assert %{count: 1, sum: decode_sum} = OTLP.point(decode_time, hostname)
+        assert %{count: 1, sum: ^decode_sum} = OTLP.point(decode_time, source)
+
+        assert {:histogram, %{data_points: [_]}} = idle_time = metrics["ecto_idle_time"]
+        assert %{count: 1} = OTLP.point(idle_time, hostname)
+
+        assert {:histogram, %{data_points: [_, _]}} = total_time = metrics["ecto_total_time"]
+        assert %{count: 1, sum: total_sum} = OTLP.point(total_time, hostname)
+        assert %{count: 1, sum: ^total_sum} = OTLP.point(total_time, source)
+      end
     end
 
     describe "the metrics recorded for a query without a source" do
@@ -336,6 +365,21 @@ if Appsignal.Dependencies.present?(:ecto_sql) do
                  {:add_distribution_value, "ecto_total_time", _begin, ^hostname},
                  {:add_distribution_value, "ecto_total_time", _commit, ^hostname}
                ] = Test.Nif.metrics("ecto_total_time")
+      end
+
+      @tag mode: :collector
+      test "in collector mode" do
+        CollectorMode.start()
+        Repo.transaction(fn -> :ok end)
+        metrics = CollectorMode.metrics()
+
+        hostname = %{"hostname" => "Bobs-MBP.example.com", "repo" => "Appsignal.Test.Repo"}
+
+        assert {:histogram, %{data_points: [_]}} = query_time = metrics["ecto_query_time"]
+        assert %{count: 2} = OTLP.point(query_time, hostname)
+
+        assert {:histogram, %{data_points: [_]}} = total_time = metrics["ecto_total_time"]
+        assert %{count: 2} = OTLP.point(total_time, hostname)
       end
     end
 
@@ -356,6 +400,21 @@ if Appsignal.Dependencies.present?(:ecto_sql) do
                  {:add_distribution_value, "ecto_total_time", total_time, ^hostname},
                  {:add_distribution_value, "ecto_total_time", total_time, ^source}
                ] = Test.Nif.metrics("ecto_total_time")
+      end
+
+      @tag mode: :collector
+      test "in collector mode" do
+        CollectorMode.start()
+        instrumented(fn -> Repo.all(Movie) end)
+
+        hostname = %{"hostname" => "Bobs-MBP.example.com", "repo" => "Appsignal.Test.Repo"}
+        source = %{"repo" => "Appsignal.Test.Repo", "source" => "movies"}
+
+        assert {:histogram, %{data_points: [_, _]}} =
+                 total_time = CollectorMode.metrics()["ecto_total_time"]
+
+        assert %{count: 1, sum: total_sum} = OTLP.point(total_time, hostname)
+        assert %{count: 1, sum: ^total_sum} = OTLP.point(total_time, source)
       end
     end
 

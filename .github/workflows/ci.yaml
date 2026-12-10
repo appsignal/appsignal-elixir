@@ -153,11 +153,13 @@ jobs:
           - absinthe
           - broadway
           - ecto
+          - ecto-collector
           - finch
           - httpoison
           - httpoison-2
           - live_view-0
           - oban
+          - oban-collector
           - phoenix
           - phoenix-1.7
           - plug
@@ -403,6 +405,43 @@ jobs:
       - name: Run tests
         run: script/test ecto
 
+  test_ecto-collector:
+    name: test (ecto-collector, ${{matrix.elixir}}, OTP ${{matrix.otp}})
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - elixir: '1.20'
+            otp: '29'
+          - elixir: '1.20'
+            otp: '28'
+          - elixir: '1.20'
+            otp: '27'
+          - elixir: '1.19'
+            otp: '28'
+          - elixir: '1.18'
+            otp: '27'
+          - elixir: '1.17'
+            otp: '27'
+          - elixir: '1.16'
+            otp: '26'
+          - elixir: '1.15'
+            otp: '26'
+          - elixir: '1.14'
+            otp: '26'
+    steps:
+      - name: Set up Erlang and Elixir
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{matrix.otp}}
+          elixir-version: ${{matrix.elixir}}
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Run tests
+        run: script/test ecto-collector
+
   test_finch:
     name: test (finch, ${{matrix.elixir}}, OTP ${{matrix.otp}})
     needs: test
@@ -582,6 +621,43 @@ jobs:
       - name: Run tests
         run: script/test oban
 
+  test_oban-collector:
+    name: test (oban-collector, ${{matrix.elixir}}, OTP ${{matrix.otp}})
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - elixir: '1.20'
+            otp: '29'
+          - elixir: '1.20'
+            otp: '28'
+          - elixir: '1.20'
+            otp: '27'
+          - elixir: '1.19'
+            otp: '28'
+          - elixir: '1.18'
+            otp: '27'
+          - elixir: '1.17'
+            otp: '27'
+          - elixir: '1.16'
+            otp: '26'
+          - elixir: '1.15'
+            otp: '26'
+          - elixir: '1.14'
+            otp: '26'
+    steps:
+      - name: Set up Erlang and Elixir
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{matrix.otp}}
+          elixir-version: ${{matrix.elixir}}
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Run tests
+        run: script/test oban-collector
+
   test_phoenix:
     name: test (phoenix, ${{matrix.elixir}}, OTP ${{matrix.otp}})
     needs: test
@@ -745,11 +821,13 @@ jobs:
       - test_absinthe
       - test_broadway
       - test_ecto
+      - test_ecto-collector
       - test_finch
       - test_httpoison
       - test_httpoison-2
       - test_live_view-0
       - test_oban
+      - test_oban-collector
       - test_phoenix
       - test_phoenix-1_7
       - test_plug
