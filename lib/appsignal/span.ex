@@ -2,6 +2,7 @@ defmodule Appsignal.Span do
   alias Appsignal.{Config, Nif, Span}
   alias Appsignal.Error.Reported
   alias Appsignal.Tracer.Registry
+  import Appsignal.Utils.DataEncoder, only: [is_bigint: 1, bigint_string: 1]
 
   defstruct [:reference, :pid]
 
@@ -183,6 +184,12 @@ defmodule Appsignal.Span do
       when is_binary(key) and is_binary(value) do
     :ok = @nif.set_span_attribute_string(reference, key, value)
     if key == "appsignal:category" and value != "", do: Registry.label(span, :category)
+    span
+  end
+
+  def set_attribute(%Span{reference: reference} = span, key, value)
+      when is_binary(key) and is_bigint(value) do
+    :ok = @nif.set_span_attribute_string(reference, key, bigint_string(value))
     span
   end
 
