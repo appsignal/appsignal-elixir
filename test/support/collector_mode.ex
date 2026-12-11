@@ -1,0 +1,90 @@
+defmodule AppsignalTest.CollectorMode do
+  @moduledoc """
+  Runs a test with AppSignal sending its data to a collector through
+  OpenTelemetry, and reads back the metrics OpenTelemetry exported, from
+  memory rather than over HTTP. Only works with the OpenTelemetry packages
+  installed, through appsignal_opentelemetry.
+  """
+
+  import ExUnit.Assertions
+  alias Appsignal.OpenTelemetry
+
+  @opentelemetry [:otel_otlp_metrics, :otel_resource]
+  @compile {:no_warn_undefined, Enum.reject(@opentelemetry, &Code.ensure_loaded?/1)}
+
+  @doc """
+  Starts OpenTelemetry in AppSignal's supervisor as AppSignal starts it for a
+  collector, with exporters that send the spans and metrics to the test
+  process instead, where `metrics/0` reads them. AppSignal sends its data to
+  the agent again when the test ends.
+  """
+  def start(config \\ %{}) do
+    ExUnit.Callbacks.on_exit(fn -> OpenTelemetry.restart(%{}) end)
+
+    assert OpenTelemetry.mode() == :agent
+    assert sdk() == :undefined
+
+    unless Appsignal.FakeNif.alive?(), do: ExUnit.Callbacks.start_supervised!(Appsignal.FakeNif)
+
+    config =
+      Map.merge(
+        %{
+          collector_endpoint: "http://localhost:1",
+          push_api_key: "00000000-0000-0000-0000-000000000000"
+        },
+        config
+      )
+
+    exporters = [
+      spans: {:otel_exporter_pid, self()},
+      metrics: {:otel_metric_exporter_pid, {:otel_metric, self()}}
+    ]
+
+    AppsignalTest.Utils.capture_integration_log(fn ->
+      send(self(), {:mode, OpenTelemetry.restart(config, exporters)})
+    end)
+
+    receive do
+      {:mode, :collector} -> :ok
+      {:mode, mode} -> raise "AppSignal started in #{mode} mode instead of collector mode"
+    end
+  end
+
+  @doc """
+  Stops OpenTelemetry as AppSignal stops it, which exports what it holds, and
+  sends AppSignal's data to the agent.
+  """
+  def stop do
+    :agent = OpenTelemetry.restart(%{})
+    :ok
+  end
+
+  @doc """
+  Exports the metrics held so far, and returns the ones with data points
+  exported since the last call, including when OpenTelemetry stopped, by
+  name, as `AppsignalTest.OTLP.metrics/1` reads them.
+  """
+  def metrics do
+    Appsignal.Metrics.OpenTelemetry.flush()
+
+    case :otel_otlp_metrics.to_proto(receive_metrics([]), :otel_resource.create([])) do
+      :empty -> %{}
+      request -> Map.new(AppsignalTest.OTLP.metrics([request]))
+    end
+  end
+
+  defp receive_metrics(metrics) do
+    receive do
+      {:otel_metric, metric} -> receive_metrics([metric | metrics])
+    after
+      0 -> Enum.reverse(metrics)
+    end
+  end
+
+  defp sdk do
+    Appsignal.Supervisor
+    |> Supervisor.which_children()
+    |> List.keyfind(OpenTelemetry.SDK, 0)
+    |> elem(1)
+  end
+end

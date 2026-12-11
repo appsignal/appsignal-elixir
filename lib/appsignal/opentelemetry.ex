@@ -15,8 +15,8 @@ defmodule Appsignal.OpenTelemetry do
 
   @doc """
   Chooses the agent or the collector from `config`, and configures
-  OpenTelemetry for the collector. The `:spans` option replaces the OTLP span
-  exporter with another `{module, config}` exporter.
+  OpenTelemetry for the collector. The `:spans` and `:metrics` options replace
+  the OTLP exporters with other `{module, config}` exporters.
   """
   @spec start(map(), keyword()) :: :agent | :collector
   def start(config \\ Config.config(), exporters \\ []) do
@@ -78,18 +78,40 @@ defmodule Appsignal.OpenTelemetry do
     span_exporter =
       Keyword.get(exporters, :spans, {:opentelemetry_exporter, exporter_options(config)})
 
+    metric_exporter =
+      Keyword.get(exporters, :metrics, {:otel_exporter_metrics_otlp, exporter_options(config)})
+
     Application.put_env(:opentelemetry, :resource, resource(config))
 
     Application.put_env(:opentelemetry, :processors, [
       {:otel_batch_processor, %{exporter: span_exporter}}
     ])
 
-    Application.put_env(:opentelemetry_exporter, :otlp_protocol, :http_protobuf)
-    Application.put_env(:opentelemetry_exporter, :otlp_endpoint, endpoint)
+    Application.put_env(:opentelemetry_experimental, :readers, [
+      %{
+        module: :otel_metric_reader,
+        config: %{
+          exporter: metric_exporter,
+          export_interval_ms: 60_000,
+          default_temporality_mapping: %{
+            observable_gauge: :temporality_delta,
+            updown_counter: :temporality_delta,
+            histogram: :temporality_delta
+          }
+        }
+      }
+    ])
 
-    case Transmitter.ssl_options() do
-      [] -> Application.delete_env(:opentelemetry_exporter, :ssl_options)
-      options -> Application.put_env(:opentelemetry_exporter, :ssl_options, options)
+    # The span exporter reads the environment of opentelemetry_exporter, and
+    # the metric exporter that of opentelemetry_experimental.
+    for app <- [:opentelemetry_exporter, :opentelemetry_experimental] do
+      Application.put_env(app, :otlp_protocol, :http_protobuf)
+      Application.put_env(app, :otlp_endpoint, endpoint)
+
+      case Transmitter.ssl_options() do
+        [] -> Application.delete_env(app, :ssl_options)
+        options -> Application.put_env(app, :ssl_options, options)
+      end
     end
 
     case Application.ensure_all_started(:opentelemetry_exporter) do

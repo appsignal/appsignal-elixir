@@ -23,6 +23,24 @@ defmodule AppsignalTest.OTLP do
   defp resources(%{resource_metrics: resources}), do: resources
   defp resources(%{resource_logs: resources}), do: resources
 
+  @doc """
+  The metrics with data points in the metric export `requests`, in order, as
+  `{name, {type, data}}`, such as
+  `{"counter", {:sum, %{data_points: [%{value: {:as_double, 1.0}, ...}], ...}}}`.
+  """
+  def metrics(requests) do
+    for %{resource_metrics: resource_metrics} <- requests,
+        %{scope_metrics: scope_metrics} <- resource_metrics,
+        %{metrics: metrics} <- scope_metrics,
+        %{name: name, data: {_type, %{data_points: [_ | _]}} = data} <- metrics,
+        do: {name, data}
+  end
+
+  @doc "The data points of a gauge or sum, as `{value, attributes}`."
+  def points({type, %{data_points: points}}) when type in [:gauge, :sum] do
+    for %{value: {_type, value}} = point <- points, do: {value, attributes(point)}
+  end
+
   @doc "The attributes of a resource or data point, by key."
   def attributes(%{attributes: attributes}) do
     Map.new(attributes, fn %{key: key, value: %{value: {_type, value}}} -> {key, value} end)

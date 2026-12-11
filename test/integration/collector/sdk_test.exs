@@ -13,12 +13,13 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       :ok
     end
 
-    test "sends the spans it holds to the collector when the VM stops" do
+    test "sends the spans and metrics it holds to the collector when the VM stops" do
       {output, status} =
         Runner.run("sdk", %{"APPSIGNAL_COLLECTOR_ENDPOINT" => HTTPServer.url("")})
 
       assert status == 0, output
       assert output =~ "mode: collector"
+      assert output =~ "started: [:opentelemetry_exporter]"
 
       span_exports = span_exports()
       assert [%{name: "runner span"}] = spans(span_exports)
@@ -29,6 +30,11 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
                "appsignal.config.push_api_key" => "00000000-0000-0000-0000-000000000000",
                "appsignal.config.language_integration" => @language_integration
              } = resource(span_exports)
+
+      metric_exports = metric_exports()
+      assert resource(metric_exports) == resource(span_exports)
+      assert [{"runner_counter", counter}] = metrics(metric_exports)
+      assert points(counter) == [{2, %{"tag" => "value"}}]
     end
 
     test "leaves OpenTelemetry stopped without a collector endpoint" do
@@ -38,6 +44,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       assert output =~ "mode: agent"
       assert output =~ "started: []"
       assert span_exports() == []
+      assert metric_exports() == []
     end
   end
 end

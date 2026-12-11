@@ -10,17 +10,22 @@ defmodule AppsignalTest.Integration.Release.ApplicationsTest do
 
   if Appsignal.Dependencies.present?(:appsignal_opentelemetry) do
     test "loads the OpenTelemetry SDK without starting it", %{applications: applications} do
-      # opentelemetry_api has no application callback, so starting it starts
-      # nothing, and the libraries that call it list it as a regular
-      # application.
+      # The API applications have no application callback, so starting them
+      # starts nothing, and the libraries that call them list them as regular
+      # applications.
       opentelemetry =
         for {name, mode} <- applications,
             String.starts_with?(to_string(name), "opentelemetry"),
-            name != :opentelemetry_api,
+            name not in [:opentelemetry_api, :opentelemetry_api_experimental],
             into: %{},
             do: {name, mode}
 
-      assert %{opentelemetry: :load, opentelemetry_exporter: :load} = opentelemetry
+      assert %{
+               opentelemetry: :load,
+               opentelemetry_exporter: :load,
+               opentelemetry_experimental: :load
+             } = opentelemetry
+
       assert opentelemetry |> Map.values() |> Enum.uniq() == [:load]
     end
   else
