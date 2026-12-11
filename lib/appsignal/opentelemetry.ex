@@ -1,7 +1,7 @@
 defmodule Appsignal.OpenTelemetry do
   @moduledoc false
 
-  alias Appsignal.{Config, Dependencies, IntegrationLogger, Transmitter}
+  alias Appsignal.{Config, Dependencies, IntegrationLogger, Logs, Transmitter}
   alias Appsignal.OpenTelemetry.{Exporter, Keeper, Resource}
 
   @version Mix.Project.config()[:version]
@@ -15,8 +15,9 @@ defmodule Appsignal.OpenTelemetry do
 
   @doc """
   Chooses the agent or the collector from `config`, and configures
-  OpenTelemetry for the collector. The `:spans` and `:metrics` options replace
-  the OTLP exporters with other `{module, config}` exporters.
+  OpenTelemetry for the collector. The `:spans`, `:metrics` and `:logs` options
+  replace the OTLP exporters with other `{module, config}` exporters. A logs
+  exporter is one that `Appsignal.Logs.OpenTelemetry.configure/1` takes.
   """
   @spec start(map(), keyword()) :: :agent | :collector
   def start(config \\ Config.config(), exporters \\ []) do
@@ -58,11 +59,18 @@ defmodule Appsignal.OpenTelemetry do
 
       true ->
         case {Dependencies.version(:appsignal_opentelemetry), sdk()} do
-          {@version, :loaded} -> :collector
+          {@version, :loaded} -> logs_functions()
           {nil, _sdk} -> {:agent, :no_package}
           {@version, sdk} -> {:agent, sdk}
           {version, _sdk} -> {:agent, {:package_version, version}}
         end
+    end
+  end
+
+  defp logs_functions do
+    case Logs.OpenTelemetry.Exporter.missing() do
+      [] -> :collector
+      missing -> {:agent, {:missing, missing}}
     end
   end
 
@@ -127,6 +135,15 @@ defmodule Appsignal.OpenTelemetry do
           }
         ])
 
+        Logs.OpenTelemetry.configure(
+          Keyword.get(
+            exporters,
+            :logs,
+            {Logs.OpenTelemetry.Exporter,
+             %{endpoint: endpoint, options: logs_exporter_options(config), attributes: attributes}}
+          )
+        )
+
         IntegrationLogger.debug("AppSignal is sending its data to the collector at #{endpoint}.")
         :collector
 
@@ -146,6 +163,13 @@ defmodule Appsignal.OpenTelemetry do
     case proxy(config[:http_proxy]) do
       nil -> %{}
       proxy -> %{httpc_options: [proxy: {proxy, []}, https_proxy: {proxy, []}]}
+    end
+  end
+
+  defp logs_exporter_options(config) do
+    case Transmitter.ssl_options() do
+      [] -> exporter_options(config)
+      ssl_options -> Map.put(exporter_options(config), :ssl_options, ssl_options)
     end
   end
 
@@ -192,6 +216,13 @@ defmodule Appsignal.OpenTelemetry do
       "OpenTelemetry itself, and does not run alongside other OpenTelemetry " <>
       "configuration. Remove opentelemetry from the dependencies in your mix.exs " <>
       "file: appsignal_opentelemetry installs it."
+  end
+
+  defp describe({:missing, missing}) do
+    functions = Enum.map_join(missing, ", ", fn {m, f, a} -> "#{m}:#{f}/#{a}" end)
+
+    "the installed OpenTelemetry packages do not have #{functions}. Install " <>
+      "the versions appsignal_opentelemetry #{@version} requires."
   end
 
   defp describe(:missing) do

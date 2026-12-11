@@ -310,18 +310,89 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       assert resource(metric_exports) == resource(span_exports())
     end
 
-    test "sends the spans and metrics to the exporters it is given instead" do
+    test "sends the log lines to /v1/logs at the collector endpoint" do
+      start(%{
+        collector_endpoint: HTTPServer.url("/"),
+        name: "AppSignal test suite app",
+        push_api_key: "00000000-0000-0000-0000-000000000000",
+        hostname: "app-1",
+        ignore_logs: ["^start$", "Completed .* in .*ms"]
+      })
+
+      Appsignal.Logs.OpenTelemetry.log(:warning, "app", "line", %{tag: "value"}, :logfmt)
+      export_span("exported span")
+      stop_sdk()
+
+      assert [
+               %{
+                 resource_logs: [
+                   %{
+                     scope_logs: [
+                       %{
+                         scope: %{name: "appsignal-logger", version: version},
+                         log_records: [
+                           %{
+                             severity_number: :SEVERITY_NUMBER_WARN,
+                             severity_text: "WARN",
+                             body: %{value: {:string_value, "line"}}
+                           } = record
+                         ]
+                       }
+                     ]
+                   }
+                 ]
+               }
+             ] = log_exports = log_exports()
+
+      assert version == to_string(Application.spec(:appsignal, :vsn))
+
+      assert attributes(record) == %{
+               "tag" => "value",
+               "appsignal.group" => "app",
+               "appsignal.format" => "logfmt"
+             }
+
+      assert %{
+               "appsignal.config.name" => {:string_value, "AppSignal test suite app"},
+               "appsignal.config.push_api_key" =>
+                 {:string_value, "00000000-0000-0000-0000-000000000000"},
+               "appsignal.config.ignore_logs" =>
+                 {:array_value,
+                  [{:string_value, "^start$"}, {:string_value, "Completed .* in .*ms"}]},
+               "host.name" => {:string_value, "app-1"}
+             } = resource(log_exports)
+
+      assert resource(log_exports) == resource(span_exports())
+    end
+
+    test "warns when the log lines cannot be sent" do
+      start(%{collector_endpoint: HTTPServer.refused_url(""), push_api_key: "key"})
+
+      log =
+        capture_integration_log(fn ->
+          Appsignal.Logs.OpenTelemetry.log(:info, "app", "line", %{}, :autodetect)
+          Appsignal.Logs.OpenTelemetry.flush()
+        end)
+
+      assert log =~ "[WARNING] AppSignal failed to send 1 log lines to the collector: "
+      assert is_pid(Process.whereis(Appsignal.Logs.OpenTelemetry))
+    end
+
+    test "sends the spans, metrics and logs to the exporters it is given instead" do
       start(%{collector_endpoint: HTTPServer.url("")},
         spans: {:otel_exporter_pid, self()},
-        metrics: {:otel_metric_exporter_pid, {:otel_metric, self()}}
+        metrics: {:otel_metric_exporter_pid, {:otel_metric, self()}},
+        logs: {CollectorMode.LogExporter, self()}
       )
 
       export_span("exported span")
       add_to_counter(:counter, 1)
+      Appsignal.Logs.OpenTelemetry.log(:info, "app", "line", %{}, :autodetect)
       stop_sdk()
 
       assert_received {:span, _span}
       assert_received {:otel_metric, _metric}
+      assert_received {:otel_log_records, [_record]}
       assert HTTPServer.requests() == []
     end
 
@@ -529,7 +600,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       assert resource["appsignal.config.platform"] == {:string_value, "heroku"}
     end
 
-    test "sends the spans through the proxy in http_proxy" do
+    test "sends the spans, metrics and logs through the proxy in http_proxy" do
       start(%{
         collector_endpoint: "http://collector.invalid:8099",
         http_proxy: HTTPServer.url(""),
@@ -538,10 +609,12 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
 
       export_span("proxied span")
       add_to_counter(:proxied_counter, 1)
+      Appsignal.Logs.OpenTelemetry.log(:info, "app", "proxied line", %{}, :autodetect)
       stop_sdk()
 
       until(fn -> assert [%{name: "proxied span"}] = spans(span_exports()) end)
       assert [{"proxied_counter", _data}] = metrics(metric_exports())
+      assert [%{body: %{value: {:string_value, "proxied line"}}}] = logs(log_exports())
     end
 
     defmodule SlowExporter do
@@ -718,14 +791,16 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         assert OpenTelemetry.mode() == :collector
       end
 
-      test "sends the spans and metrics it holds to the collector", %{config: config} do
+      test "sends the spans, metrics and logs it holds to the collector", %{config: config} do
         restart_appsignal(config)
         export_span("held span")
         add_to_counter(:held_counter, 1)
+        Appsignal.Logs.OpenTelemetry.log(:info, "app", "held line", %{}, :autodetect)
 
         assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
         assert [%{name: "held span"}] = spans(span_exports())
         assert %{"held_counter" => _data} = Map.new(metrics(metric_exports()))
+        assert [%{body: %{value: {:string_value, "held line"}}}] = logs(log_exports())
       end
 
       # A tracer fetched while OpenTelemetry is stopped stays a no-op tracer, so
@@ -745,20 +820,25 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         assert OpenTelemetry.mode() == :collector
         assert Process.whereis(:opentelemetry_sup) == nil
         assert Process.whereis(:opentelemetry_experimental_sup) == nil
+        assert Process.whereis(Appsignal.Logs.OpenTelemetry) == nil
 
         :otel_span.end_span(:otel_tracer.start_span(tracer, "span after the stop", %{}))
+        Appsignal.Logs.OpenTelemetry.log(:info, "app", "line after the stop", %{}, :autodetect)
         Process.sleep(100)
         assert span_exports() == []
+        assert log_exports() == []
       end
 
       test "starts and stops no other application while it stops", %{config: config} do
         restart_appsignal(config)
+        Appsignal.Logs.OpenTelemetry.log(:info, "app", "held line", %{}, :autodetect)
         controller = Process.whereis(:application_controller)
         :erlang.trace(controller, true, [:receive])
         assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
         :erlang.trace(controller, false, [:receive])
 
         assert application_requests(controller) == [{:stop_application, :appsignal}]
+        assert [%{body: %{value: {:string_value, "held line"}}}] = logs(log_exports())
       end
 
       defp application_requests(controller) do
@@ -868,6 +948,123 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         export_span("span after a crash")
         assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
         assert [%{name: "span after a crash"}] = spans(span_exports())
+      end
+
+      @logs_stopped "[appsignal][ERROR] AppSignal's log line exporter stopped: :shutdown. " <>
+                      "AppSignal drops the log lines it sends to the collector until it " <>
+                      "starts again"
+      @logs_started_again "[INFO] AppSignal's log line exporter started again."
+
+      test "starts the log line exporter again after it crashes, and sends spans and metrics",
+           %{config: config} do
+        restart_appsignal(config)
+        sdk = opentelemetry()
+
+        log =
+          capture_integration_log(fn ->
+            ExUnit.CaptureLog.capture_log(fn ->
+              Process.exit(Process.whereis(Appsignal.Logs.OpenTelemetry), :kill)
+              until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [0] end)
+            end)
+          end)
+
+        assert count(log, @logs_stopped <> ".") == 1
+        refute log =~ "OpenTelemetry stopped"
+        assert Process.whereis(Appsignal.Logs.OpenTelemetry.Supervisor) == nil
+        assert opentelemetry() == sdk
+
+        export_span("span while the log line exporter is stopped")
+        add_to_counter(:counter_while_the_log_line_exporter_is_stopped, 1)
+
+        log =
+          capture_integration_log(fn ->
+            Appsignal.FakeTimer.fire(:retry)
+            until(fn -> assert Appsignal.FakeTimer.delays(:step_down) == [300_000] end, 5_000)
+          end)
+
+        assert count(log, @logs_started_again) == 1
+
+        Appsignal.Logs.OpenTelemetry.log(:info, "app", "line after a crash", %{}, :autodetect)
+        assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
+        assert [%{name: "span while the log line exporter is stopped"}] = spans(span_exports())
+
+        assert %{"counter_while_the_log_line_exporter_is_stopped" => _counter} =
+                 Map.new(metrics(metric_exports()))
+
+        assert [%{body: %{value: {:string_value, "line after a crash"}}}] = logs(log_exports())
+      end
+
+      test "sends log lines while OpenTelemetry is stopped", %{config: config} do
+        restart_appsignal(config)
+        logs = Process.whereis(Appsignal.Logs.OpenTelemetry)
+
+        log =
+          capture_integration_log(fn ->
+            ExUnit.CaptureLog.capture_log(fn ->
+              crash_opentelemetry()
+              until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [0] end, 5_000)
+            end)
+          end)
+
+        refute log =~ "AppSignal's log line exporter stopped"
+        assert sdk_supervisor() == :undefined
+        assert Process.whereis(Appsignal.Logs.OpenTelemetry) == logs
+
+        Appsignal.Logs.OpenTelemetry.log(
+          :info,
+          "app",
+          "line without OpenTelemetry",
+          %{},
+          :autodetect
+        )
+
+        Appsignal.Logs.OpenTelemetry.flush()
+
+        log_exports = log_exports()
+
+        assert [%{body: %{value: {:string_value, "line without OpenTelemetry"}}}] =
+                 logs(log_exports)
+
+        resource = resource(log_exports)
+
+        assert resource["appsignal.config.language_integration"] ==
+                 {:string_value, @language_integration}
+
+        refute Map.has_key?(resource, "telemetry.sdk.name")
+      end
+
+      test "starts the log line exporter after it fails to start, with a wait", %{
+        config: config
+      } do
+        {:ok, blocker} = Agent.start(fn -> nil end, name: Appsignal.Logs.OpenTelemetry)
+        on_exit(fn -> if Process.alive?(blocker), do: Agent.stop(blocker) end)
+
+        log =
+          capture_integration_log(fn ->
+            restart_appsignal(config)
+            retry_and_fail()
+          end)
+
+        assert Appsignal.FakeTimer.delays(:retry) == [0, 1_000]
+
+        assert count(log, "[appsignal][ERROR] AppSignal's log line exporter failed to start:") ==
+                 2
+
+        assert is_pid(opentelemetry())
+
+        Agent.stop(blocker)
+
+        log =
+          capture_integration_log(fn ->
+            Appsignal.FakeTimer.fire(:retry)
+            until(fn -> assert Appsignal.FakeTimer.delays(:step_down) == [600_000] end, 5_000)
+          end)
+
+        assert count(log, @logs_started_again) == 1
+
+        Appsignal.Logs.OpenTelemetry.log(:info, "app", "line after starting", %{}, :autodetect)
+        assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
+        assert [%{body: %{value: {:string_value, "line after starting"}}}] = logs(log_exports())
       end
 
       # A tracer fetched while OpenTelemetry is stopped stays a no-op tracer, so
@@ -1067,6 +1264,53 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
 
         assert count(log, @killed) == 1
         refute log =~ "OpenTelemetry stopped"
+      end
+
+      # Freezes AppSignal's supervisor for the log line exporter, which then
+      # answers no shutdown request, until the test ends.
+      defp freeze_logs do
+        logs = Process.whereis(Appsignal.Logs.OpenTelemetry.Supervisor)
+        :erlang.suspend_process(logs)
+        on_exit(fn -> Process.exit(logs, :kill) end)
+        logs
+      end
+
+      @logs_killed "[WARNING] AppSignal's log line exporter did not stop within 2 seconds, " <>
+                     "so AppSignal stopped it without sending the log lines it still held."
+
+      test "stops when the log line exporter does not stop in time", %{config: config} do
+        restart_appsignal(config)
+        logs = freeze_logs()
+
+        log =
+          capture_integration_log(fn ->
+            ExUnit.CaptureLog.capture_log(fn ->
+              assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
+            end)
+          end)
+
+        assert count(log, @logs_killed) == 1
+        refute log =~ "OpenTelemetry did not stop"
+        refute Process.alive?(logs)
+      end
+
+      test "restarts OpenTelemetry when the log line exporter does not stop in time", %{
+        config: config
+      } do
+        restart_appsignal(config)
+        freeze_logs()
+
+        log =
+          capture_integration_log(fn ->
+            ExUnit.CaptureLog.capture_log(fn ->
+              assert within_five_seconds(fn ->
+                       OpenTelemetry.restart(Appsignal.Config.config())
+                     end) == {:ok, :collector}
+            end)
+          end)
+
+        assert count(log, @logs_killed) == 1
+        refute log =~ "AppSignal's log line exporter stopped"
       end
 
       test "runs reloads requested back to back one after the other", %{config: config} do

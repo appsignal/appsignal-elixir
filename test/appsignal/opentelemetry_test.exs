@@ -85,6 +85,44 @@ defmodule Appsignal.OpenTelemetryTest do
         assert Appsignal.Metrics.backend() == Appsignal.Metrics.OpenTelemetry
       end
 
+      test "finds the functions of the OpenTelemetry packages that logs call" do
+        assert Appsignal.Logs.OpenTelemetry.Exporter.missing() == []
+        assert {:collector, log} = start(%{collector_endpoint: @endpoint})
+        refute log =~ "do not have"
+      end
+
+      test "sends log lines with AppSignal's CA file" do
+        start(%{collector_endpoint: @endpoint})
+        start_supervised!(Appsignal.Logs.OpenTelemetry.Supervisor)
+
+        %{exporter: {Appsignal.Logs.OpenTelemetry.Exporter, logs}} =
+          :sys.get_state(Appsignal.Logs.OpenTelemetry)
+
+        assert logs.ssl_options[:cacertfile] == Appsignal.Config.ca_file_path()
+      end
+
+      test "drops log lines and sends spans when the endpoint is not a URL" do
+        assert {:collector, _log} = start(%{collector_endpoint: "collector.invalid"})
+
+        log =
+          capture_integration_log(fn ->
+            start_supervised!(Appsignal.Logs.OpenTelemetry.Supervisor)
+            start_supervised!(OpenTelemetry.SDK)
+          end)
+
+        assert log =~
+                 "[ERROR] AppSignal failed to start sending log lines to the collector: " <>
+                   "the `collector_endpoint` option is not a URL."
+
+        assert [{Appsignal.Logs.OpenTelemetry, :undefined, _, _}] =
+                 Supervisor.which_children(Appsignal.Logs.OpenTelemetry.Supervisor)
+
+        children = Supervisor.which_children(OpenTelemetry.SDK)
+        assert {:opentelemetry, pid, _, _} = List.keyfind(children, :opentelemetry, 0)
+        assert is_pid(pid)
+        assert Appsignal.Logs.OpenTelemetry.log(:info, "app", "line", %{}, :autodetect) == :ok
+      end
+
       test "uses the agent when OpenTelemetry was started before AppSignal" do
         {:ok, _} = Application.ensure_all_started(:opentelemetry)
 
@@ -116,6 +154,25 @@ defmodule Appsignal.OpenTelemetryTest do
         Application.stop(app)
         Application.unload(app)
       end)
+    end
+
+    defp define_logs_functions do
+      missing = Appsignal.Logs.OpenTelemetry.Exporter.missing()
+
+      for {module, functions} <- Enum.group_by(missing, &elem(&1, 0)) do
+        on_exit(fn ->
+          :code.purge(module)
+          :code.delete(module)
+        end)
+
+        definitions =
+          for {_module, function, arity} <- functions do
+            args = List.duplicate(Macro.var(:_, nil), arity)
+            quote do: def(unquote(function)(unquote_splicing(args)), do: nil)
+          end
+
+        Module.create(module, definitions, Macro.Env.location(__ENV__))
+      end
     end
 
     describe "with a collector endpoint" do
@@ -155,9 +212,26 @@ defmodule Appsignal.OpenTelemetryTest do
         assert log =~ "because OpenTelemetry was started before AppSignal."
       end
 
+      test "uses the agent without the functions of OpenTelemetry that logs call" do
+        load_application(:appsignal_opentelemetry, @version)
+        load_application(:opentelemetry, "1.7.0")
+
+        assert {:agent, log} = start(%{collector_endpoint: @endpoint})
+
+        assert log =~
+                 "[WARNING] AppSignal is sending its data to the agent instead of the " <>
+                   "collector in the `collector_endpoint` option, because the installed " <>
+                   "OpenTelemetry packages do not have otel_exporter_otlp:init/1, "
+
+        assert log =~
+                 "otel_resource:schema_url/1. Install the versions " <>
+                   "appsignal_opentelemetry #{@version} requires."
+      end
+
       test "uses the agent when OpenTelemetry fails to start" do
         load_application(:appsignal_opentelemetry, @version)
         load_application(:opentelemetry, "1.7.0")
+        define_logs_functions()
 
         assert {:agent, log} = start(%{collector_endpoint: @endpoint})
 
