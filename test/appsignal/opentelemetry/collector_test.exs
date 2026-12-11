@@ -230,6 +230,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         ignore_errors: "",
         send_params: nil,
         send_session_data: "",
+        request_headers: nil,
         response_headers: nil
       })
 
@@ -249,6 +250,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
                "host.name" => {:string_value, List.to_string(hostname)},
                "service.instance.id" => {:string_value, instance_id},
                "process.pid" => {:int_value, String.to_integer(System.pid())},
+               "appsignal.config.request_headers" => {:array_value, []},
                "appsignal.config.response_headers" => {:array_value, []}
              }
     end
