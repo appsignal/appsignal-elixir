@@ -17,7 +17,8 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         Runner.run("collector", %{
           "APPSIGNAL_COLLECTOR_ENDPOINT" => HTTPServer.url(""),
           "APPSIGNAL_FILTER_PARAMETERS" => "password,secret",
-          "APPSIGNAL_FILTER_ATTRIBUTES" => "user.email"
+          "APPSIGNAL_FILTER_ATTRIBUTES" => "user.email",
+          "APPSIGNAL_RESPONSE_HEADERS" => "content-type"
         })
 
       assert status == 0, output
@@ -36,6 +37,8 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
                  {:array_value, [{:string_value, "password"}, {:string_value, "secret"}]},
                "appsignal.config.filter_attributes" =>
                  {:array_value, [{:string_value, "user.email"}]},
+               "appsignal.config.response_headers" =>
+                 {:array_value, [{:string_value, "content-type"}]},
                "appsignal.config.ignore_actions" => {:array_value, []},
                "appsignal.config.request_headers" =>
                  {:array_value,

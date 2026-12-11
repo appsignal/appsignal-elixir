@@ -75,6 +75,7 @@ defmodule Appsignal.OpenTelemetry.Resource do
       {"appsignal.config.ignore_logs", list(config[:ignore_logs])},
       {"appsignal.config.ignore_namespaces", list(config[:ignore_namespaces])},
       {"appsignal.config.request_headers", list(config[:request_headers])},
+      {"appsignal.config.response_headers", list(config[:response_headers]) || {}},
       {"appsignal.config.send_request_query_parameters", boolean(config[:send_params])},
       {"appsignal.config.send_request_payload", boolean(config[:send_params])},
       {"appsignal.config.send_function_parameters", boolean(config[:send_params])},

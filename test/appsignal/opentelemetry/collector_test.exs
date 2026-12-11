@@ -73,6 +73,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         ignore_logs: ["^Healthy$"],
         ignore_namespaces: ["admin"],
         request_headers: ["accept", "content-length"],
+        response_headers: ["content-type", "cache-control"],
         send_params: false,
         send_session_data: true
       })
@@ -117,6 +118,9 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
                "appsignal.config.ignore_namespaces" => {:array_value, [{:string_value, "admin"}]},
                "appsignal.config.request_headers" =>
                  {:array_value, [{:string_value, "accept"}, {:string_value, "content-length"}]},
+               "appsignal.config.response_headers" =>
+                 {:array_value,
+                  [{:string_value, "content-type"}, {:string_value, "cache-control"}]},
                "appsignal.config.send_request_query_parameters" => {:bool_value, false},
                "appsignal.config.send_request_payload" => {:bool_value, false},
                "appsignal.config.send_function_parameters" => {:bool_value, false},
@@ -192,7 +196,8 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         ignore_errors: [],
         ignore_logs: [],
         ignore_namespaces: [],
-        request_headers: []
+        request_headers: [],
+        response_headers: []
       })
 
       export_span("exported span")
@@ -210,9 +215,10 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       assert resource["appsignal.config.ignore_logs"] == {:array_value, []}
       assert resource["appsignal.config.ignore_namespaces"] == {:array_value, []}
       assert resource["appsignal.config.request_headers"] == {:array_value, []}
+      assert resource["appsignal.config.response_headers"] == {:array_value, []}
     end
 
-    test "leaves options that are not set or empty out of the resource, except the revision" do
+    test "leaves out options that are not set or empty, but sends a revision and header lists" do
       start(%{
         collector_endpoint: HTTPServer.url("/"),
         push_api_key: "key",
@@ -223,7 +229,8 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         filter_parameters: nil,
         ignore_errors: "",
         send_params: nil,
-        send_session_data: ""
+        send_session_data: "",
+        response_headers: nil
       })
 
       export_span("exported span")
@@ -241,7 +248,8 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
                "service.name" => {:string_value, "app"},
                "host.name" => {:string_value, List.to_string(hostname)},
                "service.instance.id" => {:string_value, instance_id},
-               "process.pid" => {:int_value, String.to_integer(System.pid())}
+               "process.pid" => {:int_value, String.to_integer(System.pid())},
+               "appsignal.config.response_headers" => {:array_value, []}
              }
     end
 
