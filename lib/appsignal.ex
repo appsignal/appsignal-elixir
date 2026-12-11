@@ -9,6 +9,7 @@ defmodule Appsignal do
   """
 
   @os Application.compile_env(:appsignal, :os_internal, :os)
+  @nif Application.compile_env(:appsignal, :appsignal_nif, Appsignal.Nif)
   @installation_report Application.compile_env(
                          :appsignal,
                          :appsignal_diagnose_installation_report,
@@ -160,7 +161,7 @@ defmodule Appsignal do
 
   def set_gauge(key, value, %{} = tags) when is_float(value) do
     encoded_tags = Appsignal.Utils.DataEncoder.encode(tags)
-    :ok = Appsignal.Nif.set_gauge(key, value, encoded_tags)
+    :ok = @nif.set_gauge(key, value, encoded_tags)
   end
 
   @doc """
@@ -171,7 +172,7 @@ defmodule Appsignal do
 
   def increment_counter(key, count, %{} = tags) when is_number(count) do
     encoded_tags = Appsignal.Utils.DataEncoder.encode(tags)
-    :ok = Appsignal.Nif.increment_counter(key, count + 0.0, encoded_tags)
+    :ok = @nif.increment_counter(key, count + 0.0, encoded_tags)
   end
 
   @doc """
@@ -188,7 +189,7 @@ defmodule Appsignal do
 
   def add_distribution_value(key, value, %{} = tags) when is_float(value) do
     encoded_tags = Appsignal.Utils.DataEncoder.encode(tags)
-    :ok = Appsignal.Nif.add_distribution_value(key, value, encoded_tags)
+    :ok = @nif.add_distribution_value(key, value, encoded_tags)
   end
 
   defdelegate instrument(fun), to: Appsignal.Instrumentation

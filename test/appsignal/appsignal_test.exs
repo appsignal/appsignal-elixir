@@ -2,6 +2,7 @@ defmodule AppsignalTest do
   use ExUnit.Case
   import AppsignalTest.Utils
   alias Appsignal.Diagnose.FakeInstallationReport
+  alias Appsignal.Test
 
   setup do
     {:ok, _} = start_supervised(Appsignal.Test.Tracer)
@@ -86,25 +87,62 @@ defmodule AppsignalTest do
   end
 
   test "set gauge" do
-    Appsignal.set_gauge("key", 10.0)
-    Appsignal.set_gauge("key", 10)
-    Appsignal.set_gauge("key", 10.0, %{:a => "b"})
-    Appsignal.set_gauge("key", 10, %{:a => "b"})
+    assert Appsignal.set_gauge("key", 10.0) == :ok
+    assert Appsignal.set_gauge("key", 10) == :ok
+    assert Appsignal.set_gauge("key", 10.0, %{:a => "b"}) == :ok
+    assert Appsignal.set_gauge("key", 10, %{:a => "b"}) == :ok
+
+    assert [
+             {:set_gauge, "key", 10.0, _},
+             {:set_gauge, "key", 10.0, _},
+             {:set_gauge, "key", 10.0, _},
+             {:set_gauge, "key", 10.0, _}
+           ] = Test.Nif.metrics("key")
   end
 
   test "increment counter" do
-    Appsignal.increment_counter("counter")
-    Appsignal.increment_counter("counter", 5)
-    Appsignal.increment_counter("counter", 5, %{:a => "b"})
-    Appsignal.increment_counter("counter", 5.0)
-    Appsignal.increment_counter("counter", 5.0, %{:a => "b"})
+    assert Appsignal.increment_counter("counter") == :ok
+    assert Appsignal.increment_counter("counter", 5) == :ok
+    assert Appsignal.increment_counter("counter", 5, %{:a => "b"}) == :ok
+    assert Appsignal.increment_counter("counter", 5.0) == :ok
+    assert Appsignal.increment_counter("counter", 5.0, %{:a => "b"}) == :ok
+
+    assert [
+             {:increment_counter, "counter", 1.0, _},
+             {:increment_counter, "counter", 5.0, _},
+             {:increment_counter, "counter", 5.0, _},
+             {:increment_counter, "counter", 5.0, _},
+             {:increment_counter, "counter", 5.0, _}
+           ] = Test.Nif.metrics("counter")
   end
 
   test "add distribution value" do
-    Appsignal.add_distribution_value("dist_key", 10.0)
-    Appsignal.add_distribution_value("dist_key", 10)
-    Appsignal.add_distribution_value("dist_key", 10.0, %{:a => "b"})
-    Appsignal.add_distribution_value("dist_key", 10, %{:a => "b"})
+    assert Appsignal.add_distribution_value("dist_key", 10.0) == :ok
+    assert Appsignal.add_distribution_value("dist_key", 10) == :ok
+    assert Appsignal.add_distribution_value("dist_key", 10.0, %{:a => "b"}) == :ok
+    assert Appsignal.add_distribution_value("dist_key", 10, %{:a => "b"}) == :ok
+
+    assert [
+             {:add_distribution_value, "dist_key", 10.0, _},
+             {:add_distribution_value, "dist_key", 10.0, _},
+             {:add_distribution_value, "dist_key", 10.0, _},
+             {:add_distribution_value, "dist_key", 10.0, _}
+           ] = Test.Nif.metrics("dist_key")
+  end
+
+  @tag :skip_env_test_no_nif
+  test "encodes the tags of a metric as extension data" do
+    Appsignal.set_gauge("key", 10, %{:a => "b"})
+    Appsignal.increment_counter("counter", 5, %{:a => "b"})
+    Appsignal.add_distribution_value("dist_key", 10, %{})
+
+    assert [{:set_gauge, "key", 10.0, {:ok, ~c"{\"a\":\"b\"}"}}] = Test.Nif.metrics("key")
+
+    assert [{:increment_counter, "counter", 5.0, {:ok, ~c"{\"a\":\"b\"}"}}] =
+             Test.Nif.metrics("counter")
+
+    assert [{:add_distribution_value, "dist_key", 10.0, {:ok, ~c"{}"}}] =
+             Test.Nif.metrics("dist_key")
   end
 
   test "Agent environment variables" do
