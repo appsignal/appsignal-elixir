@@ -24,10 +24,20 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
           do: span.name
     end
 
-    @doc "The attributes of the first resource in `exports`, by key."
+    @doc """
+    The attributes of the first resource in `exports`, by key, as `{type,
+    value}`. An array's value is the list of its elements, each as `{type,
+    value}`.
+    """
     def resource(exports) do
       [%{resource_spans: [%{resource: %{attributes: attributes}} | _]} | _] = exports
-      Map.new(attributes, fn %{key: key, value: %{value: {_type, value}}} -> {key, value} end)
+      Map.new(attributes, fn %{key: key, value: value} -> {key, value(value)} end)
     end
+
+    defp value(%{value: {:array_value, %{values: values}}}) do
+      {:array_value, Enum.map(values, &value/1)}
+    end
+
+    defp value(%{value: value}), do: value
   end
 end

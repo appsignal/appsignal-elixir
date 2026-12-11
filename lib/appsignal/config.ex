@@ -16,6 +16,7 @@ defmodule Appsignal.Config do
     endpoint: "https://push.appsignal.com",
     env: :dev,
     files_world_accessible: true,
+    filter_attributes: [],
     filter_parameters: [],
     filter_session_data: [],
     ignore_actions: [],
@@ -36,6 +37,7 @@ defmodule Appsignal.Config do
       connection content-length range
     ),
     report_oban_errors: "all",
+    response_headers: [],
     send_environment_metadata: true,
     send_params: true,
     transaction_debug_mode: false
@@ -326,6 +328,7 @@ defmodule Appsignal.Config do
     "APPSIGNAL_ENABLE_NGINX_METRICS" => :enable_nginx_metrics,
     "APPSIGNAL_ENABLE_ERROR_BACKEND" => :enable_error_backend,
     "APPSIGNAL_FILES_WORLD_ACCESSIBLE" => :files_world_accessible,
+    "APPSIGNAL_FILTER_ATTRIBUTES" => :filter_attributes,
     "APPSIGNAL_FILTER_PARAMETERS" => :filter_parameters,
     "APPSIGNAL_FILTER_SESSION_DATA" => :filter_session_data,
     "APPSIGNAL_FRONTEND_ERROR_CATCHING_PATH" => :frontend_error_catching_path,
@@ -352,6 +355,7 @@ defmodule Appsignal.Config do
     "APPSIGNAL_PUSH_API_KEY" => :push_api_key,
     "APPSIGNAL_REPORT_OBAN_ERRORS" => :report_oban_errors,
     "APPSIGNAL_REQUEST_HEADERS" => :request_headers,
+    "APPSIGNAL_RESPONSE_HEADERS" => :response_headers,
     "APPSIGNAL_RUNNING_IN_CONTAINER" => :running_in_container,
     "APPSIGNAL_SEND_ENVIRONMENT_METADATA" => :send_environment_metadata,
     "APPSIGNAL_SEND_PARAMS" => :send_params,
@@ -383,10 +387,10 @@ defmodule Appsignal.Config do
   )
   @atom_keys ~w(APPSIGNAL_APP_ENV APPSIGNAL_OTP_APP)
   @string_list_keys ~w(
-    APPSIGNAL_FILTER_PARAMETERS APPSIGNAL_ECTO_REPOS
+    APPSIGNAL_FILTER_ATTRIBUTES APPSIGNAL_FILTER_PARAMETERS APPSIGNAL_ECTO_REPOS
     APPSIGNAL_IGNORE_ACTIONS APPSIGNAL_IGNORE_ERRORS APPSIGNAL_IGNORE_LOGS
     APPSIGNAL_IGNORE_NAMESPACES APPSIGNAL_DNS_SERVERS
-    APPSIGNAL_FILTER_SESSION_DATA APPSIGNAL_REQUEST_HEADERS
+    APPSIGNAL_FILTER_SESSION_DATA APPSIGNAL_REQUEST_HEADERS APPSIGNAL_RESPONSE_HEADERS
   )
   @float_keys ~w(APPSIGNAL_CPU_COUNT)
 

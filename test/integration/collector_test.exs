@@ -14,7 +14,12 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
 
     test "sends the spans it holds to the collector when the VM stops" do
       {output, status} =
-        Runner.run("collector", %{"APPSIGNAL_COLLECTOR_ENDPOINT" => HTTPServer.url("")})
+        Runner.run("collector", %{
+          "APPSIGNAL_COLLECTOR_ENDPOINT" => HTTPServer.url(""),
+          "APPSIGNAL_FILTER_PARAMETERS" => "password,secret",
+          "APPSIGNAL_FILTER_ATTRIBUTES" => "user.email",
+          "APPSIGNAL_RESPONSE_HEADERS" => "content-type"
+        })
 
       assert status == 0, output
       assert output =~ "mode: collector"
@@ -23,10 +28,32 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       assert spans(exports) == ["runner span"]
 
       assert %{
-               "appsignal.config.name" => "AppSignal runner",
-               "appsignal.config.environment" => "test",
-               "appsignal.config.push_api_key" => "00000000-0000-0000-0000-000000000000",
-               "appsignal.config.language_integration" => @language_integration
+               "appsignal.config.name" => {:string_value, "AppSignal runner"},
+               "appsignal.config.environment" => {:string_value, "test"},
+               "appsignal.config.push_api_key" =>
+                 {:string_value, "00000000-0000-0000-0000-000000000000"},
+               "appsignal.config.language_integration" => {:string_value, @language_integration},
+               "appsignal.config.filter_request_payload" =>
+                 {:array_value, [{:string_value, "password"}, {:string_value, "secret"}]},
+               "appsignal.config.filter_attributes" =>
+                 {:array_value, [{:string_value, "user.email"}]},
+               "appsignal.config.response_headers" =>
+                 {:array_value, [{:string_value, "content-type"}]},
+               "appsignal.config.ignore_actions" => {:array_value, []},
+               "appsignal.config.request_headers" =>
+                 {:array_value,
+                  [
+                    {:string_value, "accept"},
+                    {:string_value, "accept-charset"},
+                    {:string_value, "accept-encoding"},
+                    {:string_value, "accept-language"},
+                    {:string_value, "cache-control"},
+                    {:string_value, "connection"},
+                    {:string_value, "content-length"},
+                    {:string_value, "range"}
+                  ]},
+               "appsignal.config.send_request_payload" => {:bool_value, true},
+               "appsignal.config.send_request_session_data" => {:bool_value, true}
              } = resource(exports)
     end
 

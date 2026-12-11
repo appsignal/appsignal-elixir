@@ -33,10 +33,13 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       assert spans(exports) == ["release span"]
 
       assert %{
-               "appsignal.config.name" => "AppSignal runner",
-               "appsignal.config.environment" => "test",
-               "appsignal.config.push_api_key" => "00000000-0000-0000-0000-000000000000",
-               "appsignal.config.language_integration" => @language_integration
+               "appsignal.config.name" => {:string_value, "AppSignal runner"},
+               "appsignal.config.environment" => {:string_value, "test"},
+               "appsignal.config.push_api_key" =>
+                 {:string_value, "00000000-0000-0000-0000-000000000000"},
+               "appsignal.config.language_integration" => {:string_value, @language_integration},
+               "appsignal.config.filter_request_payload" => {:array_value, []},
+               "appsignal.config.send_request_payload" => {:bool_value, true}
              } = resource(exports)
     end
   end

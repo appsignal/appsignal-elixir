@@ -564,6 +564,11 @@ defmodule Appsignal.ConfigTest do
       assert %{env: :prod} = with_config(%{env: :prod}, &init_config/0)
     end
 
+    test "filter_attributes" do
+      assert %{filter_attributes: ~w(http.request.body user.email)} =
+               with_config(%{filter_attributes: ~w(http.request.body user.email)}, &init_config/0)
+    end
+
     test "filter_parameters" do
       assert %{filter_parameters: ~w(password secret)} =
                with_config(%{filter_parameters: ~w(password secret)}, &init_config/0)
@@ -738,6 +743,11 @@ defmodule Appsignal.ConfigTest do
                with_config(%{request_headers: ~w(accept accept-charset)}, &init_config/0)
     end
 
+    test "response_headers" do
+      assert %{response_headers: ~w(content-type cache-control)} =
+               with_config(%{response_headers: ~w(content-type cache-control)}, &init_config/0)
+    end
+
     test "revision" do
       assert %{revision: "03bd9e"} = with_config(%{revision: "03bd9e"}, &init_config/0)
     end
@@ -894,6 +904,17 @@ defmodule Appsignal.ConfigTest do
                default_configuration()
                |> Map.merge(%{
                  filter_parameters: ~w(password secret)
+               })
+    end
+
+    test "filter_attributes" do
+      assert with_env(
+               %{"APPSIGNAL_FILTER_ATTRIBUTES" => "http.request.body,user.email"},
+               &init_config/0
+             ) ==
+               default_configuration()
+               |> Map.merge(%{
+                 filter_attributes: ~w(http.request.body user.email)
                })
     end
 
@@ -1142,6 +1163,15 @@ defmodule Appsignal.ConfigTest do
                %{"APPSIGNAL_REQUEST_HEADERS" => "accept,accept-charset"},
                &init_config/0
              ) == default_configuration() |> Map.put(:request_headers, ~w(accept accept-charset))
+    end
+
+    test "response_headers" do
+      assert with_env(
+               %{"APPSIGNAL_RESPONSE_HEADERS" => "content-type,cache-control"},
+               &init_config/0
+             ) ==
+               default_configuration()
+               |> Map.put(:response_headers, ~w(content-type cache-control))
     end
 
     test "request_headers overwrites file configuration" do
@@ -1559,6 +1589,7 @@ defmodule Appsignal.ConfigTest do
       endpoint: "https://push.appsignal.com",
       env: :dev,
       files_world_accessible: true,
+      filter_attributes: [],
       filter_parameters: [],
       filter_session_data: [],
       ignore_actions: [],
@@ -1571,6 +1602,7 @@ defmodule Appsignal.ConfigTest do
         accept accept-charset accept-encoding accept-language cache-control
         connection content-length range
       ),
+      response_headers: [],
       send_environment_metadata: true,
       send_params: true,
       send_session_data: true,

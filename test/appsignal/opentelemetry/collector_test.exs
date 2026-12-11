@@ -2,12 +2,26 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
      Appsignal.Dependencies.present?(:plug_cowboy) do
   defmodule Appsignal.OpenTelemetry.CollectorTest do
     use ExUnit.Case
-    import AppsignalTest.Utils, only: [capture_integration_log: 1, until: 1, until: 2]
+
+    import AppsignalTest.Utils,
+      only: [capture_integration_log: 1, setup_with_env: 1, until: 1, until: 2]
+
     alias Appsignal.OpenTelemetry
     alias AppsignalTest.HTTPServer
     import AppsignalTest.Collector
 
     @language_integration "elixir-#{Application.spec(:appsignal, :vsn)}"
+
+    @sdk_attributes [
+      "process.executable.name",
+      "process.runtime.name",
+      "process.runtime.version",
+      "process.runtime.description",
+      "service.version",
+      "telemetry.sdk.name",
+      "telemetry.sdk.language",
+      "telemetry.sdk.version"
+    ]
 
     setup do
       start_supervised!(Appsignal.Test.Nif)
@@ -31,6 +45,17 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
     end
 
     test "sends the spans it holds to the collector when shut down" do
+      start(%{collector_endpoint: HTTPServer.url(""), push_api_key: "key"})
+
+      export_span("exported span")
+      assert exports() == []
+
+      stop_sdk()
+
+      assert spans(exports()) == ["exported span"]
+    end
+
+    test "sends its configuration as the resource" do
       start(%{
         collector_endpoint: HTTPServer.url(""),
         name: "AppSignal test suite app",
@@ -39,53 +64,311 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         revision: "03bd9e",
         otp_app: :appsignal_test_app,
         service_name: "web",
-        hostname: "app-1"
+        hostname: "app-1",
+        filter_attributes: ["user.email"],
+        filter_parameters: ["password", "secret"],
+        filter_session_data: ["token"],
+        ignore_actions: ["GET /health"],
+        ignore_errors: ["Ecto.NoResultsError"],
+        ignore_logs: ["^Healthy$"],
+        ignore_namespaces: ["admin"],
+        request_headers: ["accept", "content-length"],
+        response_headers: ["content-type", "cache-control"],
+        send_params: false,
+        send_session_data: true
       })
 
       export_span("exported span")
-      assert exports() == []
-
       stop_sdk()
 
-      exports = exports()
-      assert spans(exports) == ["exported span"]
-
-      assert %{
-               "appsignal.config.name" => "AppSignal test suite app",
-               "appsignal.config.environment" => "test",
-               "appsignal.config.push_api_key" => "00000000-0000-0000-0000-000000000000",
-               "appsignal.config.revision" => "03bd9e",
-               "appsignal.config.app_path" => app_path,
-               "appsignal.config.otp_app" => "appsignal_test_app",
-               "appsignal.config.language_integration" => @language_integration,
-               "service.name" => "web",
-               "host.name" => "app-1",
-               "service.instance.id" => instance_id,
-               "process.pid" => pid
-             } = resource(exports)
-
-      assert app_path == File.cwd!()
+      resource = resource(exports())
+      assert %{"service.instance.id" => {:string_value, instance_id}} = resource
 
       assert instance_id =~
                ~r/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
-      assert pid == String.to_integer(System.pid())
+      assert Map.drop(resource, @sdk_attributes) == %{
+               "appsignal.config.name" => {:string_value, "AppSignal test suite app"},
+               "appsignal.config.environment" => {:string_value, "test"},
+               "appsignal.config.push_api_key" =>
+                 {:string_value, "00000000-0000-0000-0000-000000000000"},
+               "appsignal.config.revision" => {:string_value, "03bd9e"},
+               "appsignal.config.app_path" => {:string_value, File.cwd!()},
+               "appsignal.config.otp_app" => {:string_value, "appsignal_test_app"},
+               "appsignal.config.language_integration" => {:string_value, @language_integration},
+               "service.name" => {:string_value, "web"},
+               "host.name" => {:string_value, "app-1"},
+               "service.instance.id" => {:string_value, instance_id},
+               "process.pid" => {:int_value, String.to_integer(System.pid())},
+               "appsignal.config.filter_attributes" =>
+                 {:array_value, [{:string_value, "user.email"}]},
+               "appsignal.config.filter_request_query_parameters" =>
+                 {:array_value, [{:string_value, "password"}, {:string_value, "secret"}]},
+               "appsignal.config.filter_request_payload" =>
+                 {:array_value, [{:string_value, "password"}, {:string_value, "secret"}]},
+               "appsignal.config.filter_function_parameters" =>
+                 {:array_value, [{:string_value, "password"}, {:string_value, "secret"}]},
+               "appsignal.config.filter_request_session_data" =>
+                 {:array_value, [{:string_value, "token"}]},
+               "appsignal.config.ignore_actions" =>
+                 {:array_value, [{:string_value, "GET /health"}]},
+               "appsignal.config.ignore_errors" =>
+                 {:array_value, [{:string_value, "Ecto.NoResultsError"}]},
+               "appsignal.config.ignore_logs" => {:array_value, [{:string_value, "^Healthy$"}]},
+               "appsignal.config.ignore_namespaces" => {:array_value, [{:string_value, "admin"}]},
+               "appsignal.config.request_headers" =>
+                 {:array_value, [{:string_value, "accept"}, {:string_value, "content-length"}]},
+               "appsignal.config.response_headers" =>
+                 {:array_value,
+                  [{:string_value, "content-type"}, {:string_value, "cache-control"}]},
+               "appsignal.config.send_request_query_parameters" => {:bool_value, false},
+               "appsignal.config.send_request_payload" => {:bool_value, false},
+               "appsignal.config.send_function_parameters" => {:bool_value, false},
+               "appsignal.config.send_request_session_data" => {:bool_value, true}
+             }
     end
 
-    test "leaves options that are not set out of the resource" do
-      start(%{collector_endpoint: HTTPServer.url("/"), push_api_key: "key"})
+    test "sends a filter_parameters list longer than 255 characters whole" do
+      filter_parameters = ~w(
+        password password_confirmation current_password new_password secret
+        token access_token refresh_token api_key private_key credit_card
+        card_number cvv expiry_date iban account_number social_security_number
+        date_of_birth phone_number email_address billing_address
+        passport_number session_id
+      )
+
+      assert String.length(Enum.join(filter_parameters, ",")) > 255
+
+      start(%{
+        collector_endpoint: HTTPServer.url(""),
+        push_api_key: "key",
+        filter_parameters: filter_parameters
+      })
+
+      export_span("exported span")
+      stop_sdk()
+
+      resource = resource(exports())
+
+      assert resource["appsignal.config.filter_request_payload"] ==
+               {:array_value,
+                [
+                  {:string_value, "password"},
+                  {:string_value, "password_confirmation"},
+                  {:string_value, "current_password"},
+                  {:string_value, "new_password"},
+                  {:string_value, "secret"},
+                  {:string_value, "token"},
+                  {:string_value, "access_token"},
+                  {:string_value, "refresh_token"},
+                  {:string_value, "api_key"},
+                  {:string_value, "private_key"},
+                  {:string_value, "credit_card"},
+                  {:string_value, "card_number"},
+                  {:string_value, "cvv"},
+                  {:string_value, "expiry_date"},
+                  {:string_value, "iban"},
+                  {:string_value, "account_number"},
+                  {:string_value, "social_security_number"},
+                  {:string_value, "date_of_birth"},
+                  {:string_value, "phone_number"},
+                  {:string_value, "email_address"},
+                  {:string_value, "billing_address"},
+                  {:string_value, "passport_number"},
+                  {:string_value, "session_id"}
+                ]}
+
+      assert resource["appsignal.config.filter_request_query_parameters"] ==
+               resource["appsignal.config.filter_request_payload"]
+
+      assert resource["appsignal.config.filter_function_parameters"] ==
+               resource["appsignal.config.filter_request_payload"]
+    end
+
+    test "sends empty lists as empty arrays" do
+      start(%{
+        collector_endpoint: HTTPServer.url(""),
+        push_api_key: "key",
+        filter_attributes: [],
+        filter_parameters: [],
+        filter_session_data: [],
+        ignore_actions: [],
+        ignore_errors: [],
+        ignore_logs: [],
+        ignore_namespaces: [],
+        request_headers: [],
+        response_headers: []
+      })
+
+      export_span("exported span")
+      stop_sdk()
+
+      resource = resource(exports())
+
+      assert resource["appsignal.config.filter_attributes"] == {:array_value, []}
+      assert resource["appsignal.config.filter_request_query_parameters"] == {:array_value, []}
+      assert resource["appsignal.config.filter_request_payload"] == {:array_value, []}
+      assert resource["appsignal.config.filter_function_parameters"] == {:array_value, []}
+      assert resource["appsignal.config.filter_request_session_data"] == {:array_value, []}
+      assert resource["appsignal.config.ignore_actions"] == {:array_value, []}
+      assert resource["appsignal.config.ignore_errors"] == {:array_value, []}
+      assert resource["appsignal.config.ignore_logs"] == {:array_value, []}
+      assert resource["appsignal.config.ignore_namespaces"] == {:array_value, []}
+      assert resource["appsignal.config.request_headers"] == {:array_value, []}
+      assert resource["appsignal.config.response_headers"] == {:array_value, []}
+    end
+
+    test "leaves out options that are not set or empty, but sends a revision and header lists" do
+      start(%{
+        collector_endpoint: HTTPServer.url("/"),
+        push_api_key: "key",
+        name: "",
+        revision: nil,
+        service_name: "",
+        hostname: nil,
+        filter_parameters: nil,
+        ignore_errors: "",
+        send_params: nil,
+        send_session_data: "",
+        request_headers: nil,
+        response_headers: nil
+      })
+
       export_span("exported span")
       stop_sdk()
 
       resource = resource(exports())
       {:ok, hostname} = :inet.gethostname()
+      assert %{"service.instance.id" => {:string_value, instance_id}} = resource
 
-      assert resource["service.name"] == "app"
-      assert resource["host.name"] == List.to_string(hostname)
+      assert Map.drop(resource, @sdk_attributes) == %{
+               "appsignal.config.push_api_key" => {:string_value, "key"},
+               "appsignal.config.revision" => {:string_value, "unknown"},
+               "appsignal.config.app_path" => {:string_value, File.cwd!()},
+               "appsignal.config.language_integration" => {:string_value, @language_integration},
+               "service.name" => {:string_value, "app"},
+               "host.name" => {:string_value, List.to_string(hostname)},
+               "service.instance.id" => {:string_value, instance_id},
+               "process.pid" => {:int_value, String.to_integer(System.pid())},
+               "appsignal.config.request_headers" => {:array_value, []},
+               "appsignal.config.response_headers" => {:array_value, []}
+             }
+    end
 
-      for key <- ~w(name environment revision otp_app) do
-        refute Map.has_key?(resource, "appsignal.config.#{key}")
-      end
+    test "sends the attributes the SDK detected, with its own in place of the same keys" do
+      System.put_env(
+        "OTEL_RESOURCE_ATTRIBUTES",
+        "deployment.environment=staging,appsignal.config.name=detected"
+      )
+
+      System.put_env("OTEL_SERVICE_NAME", "detected")
+
+      on_exit(fn ->
+        System.delete_env("OTEL_RESOURCE_ATTRIBUTES")
+        System.delete_env("OTEL_SERVICE_NAME")
+      end)
+
+      start(%{
+        collector_endpoint: HTTPServer.url(""),
+        push_api_key: "key",
+        name: "AppSignal test suite app",
+        service_name: "web"
+      })
+
+      export_span("exported span")
+      stop_sdk()
+
+      assert %{
+               "deployment.environment" => {:string_value, "staging"},
+               "telemetry.sdk.name" => {:string_value, "opentelemetry"},
+               "telemetry.sdk.language" => {:string_value, "erlang"},
+               "telemetry.sdk.version" => {:string_value, "1.7.0"},
+               "process.runtime.name" => {:string_value, "BEAM"},
+               "appsignal.config.name" => {:string_value, "AppSignal test suite app"},
+               "appsignal.config.push_api_key" => {:string_value, "key"},
+               "service.name" => {:string_value, "web"}
+             } = resource(exports())
+    end
+
+    test "replaces invalid UTF-8 in strings and list elements" do
+      start(%{
+        collector_endpoint: HTTPServer.url(""),
+        push_api_key: "key",
+        name: <<"caf", 0xE9>>,
+        filter_parameters: ["password", <<"secr", 0xFF, "t">>]
+      })
+
+      export_span("exported span")
+      stop_sdk()
+
+      resource = resource(exports())
+
+      assert resource["appsignal.config.name"] == {:string_value, "caf\uFFFD"}
+
+      assert resource["appsignal.config.filter_request_payload"] ==
+               {:array_value, [{:string_value, "password"}, {:string_value, "secr\uFFFDt"}]}
+    end
+
+    test "detects the platform, revision and host name on Heroku" do
+      setup_with_env(%{
+        "DYNO" => "web.1",
+        "HEROKU_BUILD_COMMIT" => "",
+        "HEROKU_SLUG_COMMIT" => "4b8a3c",
+        "RENDER_GIT_COMMIT" => "9d2e1f"
+      })
+
+      start(%{collector_endpoint: HTTPServer.url(""), push_api_key: "key"})
+      export_span("exported span")
+      stop_sdk()
+
+      resource = resource(exports())
+
+      assert resource["appsignal.config.platform"] == {:string_value, "heroku"}
+      assert resource["appsignal.config.revision"] == {:string_value, "4b8a3c"}
+      assert resource["host.name"] == {:string_value, "web.1"}
+    end
+
+    test "detects Dokku before Heroku" do
+      setup_with_env(%{"DOKKU_ROOT" => "/home/dokku", "DYNO" => "web.1"})
+
+      start(%{collector_endpoint: HTTPServer.url(""), push_api_key: "key"})
+      export_span("exported span")
+      stop_sdk()
+
+      assert resource(exports())["appsignal.config.platform"] == {:string_value, "dokku"}
+    end
+
+    test "detects the revision from each platform's environment variable" do
+      setup_with_env(%{"KAMAL_VERSION" => "kamal-7", "CONTAINER_VERSION" => "scalingo-3"})
+
+      start(%{collector_endpoint: HTTPServer.url(""), push_api_key: "key"})
+      export_span("exported span")
+      stop_sdk()
+
+      resource = resource(exports())
+
+      assert resource["appsignal.config.revision"] == {:string_value, "kamal-7"}
+      refute Map.has_key?(resource, "appsignal.config.platform")
+    end
+
+    test "sends the configured revision and host name over the detected ones" do
+      setup_with_env(%{"DYNO" => "web.1", "HEROKU_BUILD_COMMIT" => "4b8a3c"})
+
+      start(%{
+        collector_endpoint: HTTPServer.url(""),
+        push_api_key: "key",
+        revision: "03bd9e",
+        hostname: "app-1"
+      })
+
+      export_span("exported span")
+      stop_sdk()
+
+      resource = resource(exports())
+
+      assert resource["appsignal.config.revision"] == {:string_value, "03bd9e"}
+      assert resource["host.name"] == {:string_value, "app-1"}
+      assert resource["appsignal.config.platform"] == {:string_value, "heroku"}
     end
 
     test "sends the spans through the proxy in http_proxy" do

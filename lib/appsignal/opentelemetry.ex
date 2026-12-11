@@ -2,6 +2,7 @@ defmodule Appsignal.OpenTelemetry do
   @moduledoc false
 
   alias Appsignal.{Config, Dependencies, IntegrationLogger, Transmitter}
+  alias Appsignal.OpenTelemetry.{Exporter, Resource}
 
   @version Mix.Project.config()[:version]
   @mode {__MODULE__, :mode}
@@ -54,12 +55,6 @@ defmodule Appsignal.OpenTelemetry do
   defp start_sdk(config) do
     endpoint = String.trim(to_string(config[:collector_endpoint]))
 
-    Application.put_env(:opentelemetry, :resource, resource(config))
-
-    Application.put_env(:opentelemetry, :processors, [
-      {:otel_batch_processor, %{exporter: {:opentelemetry_exporter, exporter_options(config)}}}
-    ])
-
     Application.put_env(:opentelemetry_exporter, :otlp_protocol, :http_protobuf)
     Application.put_env(:opentelemetry_exporter, :otlp_endpoint, endpoint)
 
@@ -70,6 +65,12 @@ defmodule Appsignal.OpenTelemetry do
 
     case Application.ensure_all_started(:opentelemetry_exporter) do
       {:ok, _} ->
+        exporter = {:opentelemetry_exporter, exporter_options(config)}
+
+        Application.put_env(:opentelemetry, :processors, [
+          {:otel_batch_processor, %{exporter: {Exporter, {exporter, Resource.build(config)}}}}
+        ])
+
         IntegrationLogger.debug("AppSignal is sending its data to the collector at #{endpoint}.")
         :collector
 
@@ -83,57 +84,6 @@ defmodule Appsignal.OpenTelemetry do
 
         :agent
     end
-  end
-
-  defp resource(config) do
-    [
-      {"appsignal.config.name", config[:name]},
-      {"appsignal.config.environment", config[:env]},
-      {"appsignal.config.push_api_key", config[:push_api_key]},
-      {"appsignal.config.revision", config[:revision]},
-      {"appsignal.config.app_path", app_path()},
-      {"appsignal.config.otp_app", config[:otp_app]},
-      {"appsignal.config.language_integration", "elixir-#{@version}"},
-      {"service.name", if(blank?(config[:service_name]), do: "app", else: config[:service_name])},
-      {"host.name", hostname(config)},
-      {"service.instance.id", instance_id()},
-      {"process.pid", String.to_integer(System.pid())}
-    ]
-    |> Enum.reject(fn {_key, value} -> blank?(value) end)
-    |> Map.new(fn
-      {key, value} when is_atom(value) -> {key, Atom.to_string(value)}
-      {key, value} -> {key, value}
-    end)
-  end
-
-  defp app_path do
-    case File.cwd() do
-      {:ok, path} -> path
-      {:error, _} -> nil
-    end
-  end
-
-  defp hostname(config) do
-    if blank?(config[:hostname]) do
-      {:ok, hostname} = :inet.gethostname()
-      List.to_string(hostname)
-    else
-      config[:hostname]
-    end
-  end
-
-  # A version 4 UUID: random bits, with the version and variant fields set as
-  # RFC 9562 lays them out.
-  defp instance_id do
-    <<random_a::48, _::4, random_b::12, _::2, random_c::62>> = :crypto.strong_rand_bytes(16)
-    version = 4
-    variant = 0b10
-    uuid = <<random_a::48, version::4, random_b::12, variant::2, random_c::62>>
-
-    <<a::binary-8, b::binary-4, c::binary-4, d::binary-4, e::binary-12>> =
-      Base.encode16(uuid, case: :lower)
-
-    Enum.join([a, b, c, d, e], "-")
   end
 
   defp exporter_options(config) do

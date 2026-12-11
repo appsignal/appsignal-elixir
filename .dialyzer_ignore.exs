@@ -18,6 +18,7 @@ List.flatten([
     {"lib/appsignal/plug/metadata.ex", :unknown_function}
   ]),
   unless_installed.(:opentelemetry, [
+    {"lib/appsignal/opentelemetry/resource.ex", :unknown_function},
     {"lib/appsignal/opentelemetry/sdk.ex", :unknown_function}
   ]),
   unless_installed.(:phoenix, [
