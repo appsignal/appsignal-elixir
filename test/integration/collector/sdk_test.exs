@@ -1,6 +1,6 @@
 if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
      Appsignal.Dependencies.present?(:plug_cowboy) do
-  defmodule AppsignalTest.Integration.CollectorTest do
+  defmodule AppsignalTest.Integration.Collector.SDKTest do
     use ExUnit.Case
     import AppsignalTest.Collector
     import AppsignalTest.OTLP
@@ -15,7 +15,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
 
     test "sends the spans it holds to the collector when the VM stops" do
       {output, status} =
-        Runner.run("collector", %{
+        Runner.run("sdk", %{
           "APPSIGNAL_COLLECTOR_ENDPOINT" => HTTPServer.url(""),
           "APPSIGNAL_FILTER_PARAMETERS" => "password,secret",
           "APPSIGNAL_FILTER_ATTRIBUTES" => "user.email",
@@ -59,7 +59,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
     end
 
     test "leaves OpenTelemetry stopped without a collector endpoint" do
-      {output, status} = Runner.run("collector")
+      {output, status} = Runner.run("sdk")
 
       assert status == 0, output
       assert output =~ "mode: agent"
