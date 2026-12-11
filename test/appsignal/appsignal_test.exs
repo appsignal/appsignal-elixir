@@ -1,8 +1,10 @@
 defmodule AppsignalTest do
   use ExUnit.Case
+  use AppsignalTest.Modes
   import AppsignalTest.Utils
   alias Appsignal.Diagnose.FakeInstallationReport
   alias Appsignal.FakeNif
+  alias AppsignalTest.OTLP
 
   setup do
     {:ok, _} = start_supervised(Appsignal.Test.Tracer)
@@ -86,71 +88,207 @@ defmodule AppsignalTest do
     end
   end
 
-  test "set gauge" do
-    start_supervised!(Appsignal.FakeNif)
-
-    assert Appsignal.set_gauge("key", 10.0) == :ok
-    assert Appsignal.set_gauge("key", 10) == :ok
-    assert Appsignal.set_gauge("key", 10.0, %{:a => "b"}) == :ok
-    assert Appsignal.set_gauge("key", 10, %{:a => "b"}) == :ok
-
-    assert [
-             {:set_gauge, "key", 10.0, _},
-             {:set_gauge, "key", 10.0, _},
-             {:set_gauge, "key", 10.0, _},
-             {:set_gauge, "key", 10.0, _}
-           ] = FakeNif.metrics("key")
+  describe "set_gauge/3" do
+    test_in_both_modes "takes integer and float values, with and without tags" do
+      assert Appsignal.set_gauge("key", 10.0) == :ok
+      assert Appsignal.set_gauge("key", 10) == :ok
+      assert Appsignal.set_gauge("key", 10.0, %{:a => "b"}) == :ok
+      assert Appsignal.set_gauge("key", 10, %{:a => "b"}) == :ok
+    end
   end
 
-  test "increment counter" do
-    start_supervised!(Appsignal.FakeNif)
+  describe "set_gauge/3, called more than once" do
+    defp set_gauges do
+      Appsignal.set_gauge("gauge", 1.5, %{tag: "value"})
+      Appsignal.set_gauge("gauge", 10, %{tag: "value"})
+      Appsignal.set_gauge("gauge", -2.0)
+    end
 
-    assert Appsignal.increment_counter("counter") == :ok
-    assert Appsignal.increment_counter("counter", 5) == :ok
-    assert Appsignal.increment_counter("counter", 5, %{:a => "b"}) == :ok
-    assert Appsignal.increment_counter("counter", 5.0) == :ok
-    assert Appsignal.increment_counter("counter", 5.0, %{:a => "b"}) == :ok
+    test "in agent mode" do
+      AgentMode.start()
+      set_gauges()
 
-    assert [
-             {:increment_counter, "counter", 1.0, _},
-             {:increment_counter, "counter", 5.0, _},
-             {:increment_counter, "counter", 5.0, _},
-             {:increment_counter, "counter", 5.0, _},
-             {:increment_counter, "counter", 5.0, _}
-           ] = FakeNif.metrics("counter")
+      assert [
+               {:set_gauge, "gauge", 1.5, _},
+               {:set_gauge, "gauge", 10.0, _},
+               {:set_gauge, "gauge", -2.0, _}
+             ] = FakeNif.metrics("gauge")
+    end
+
+    @tag mode: :collector
+    test "in collector mode" do
+      CollectorMode.start()
+      set_gauges()
+
+      assert Enum.sort(OTLP.points(CollectorMode.metrics()["gauge"])) == [
+               {-2.0, %{}},
+               {10.0, %{"tag" => "value"}}
+             ]
+    end
   end
 
-  test "add distribution value" do
-    start_supervised!(Appsignal.FakeNif)
+  describe "set_gauge/3, with tags of every type" do
+    defp set_gauge_with_tags do
+      Appsignal.set_gauge("gauge", 1.0, %{
+        :atom => :value,
+        "string" => "value",
+        :integer => 1,
+        :float => 1.5,
+        :boolean => true,
+        :none => nil
+      })
+    end
 
-    assert Appsignal.add_distribution_value("dist_key", 10.0) == :ok
-    assert Appsignal.add_distribution_value("dist_key", 10) == :ok
-    assert Appsignal.add_distribution_value("dist_key", 10.0, %{:a => "b"}) == :ok
-    assert Appsignal.add_distribution_value("dist_key", 10, %{:a => "b"}) == :ok
+    @tag :skip_env_test_no_nif
+    test "in agent mode" do
+      AgentMode.start()
+      set_gauge_with_tags()
 
-    assert [
-             {:add_distribution_value, "dist_key", 10.0, _},
-             {:add_distribution_value, "dist_key", 10.0, _},
-             {:add_distribution_value, "dist_key", 10.0, _},
-             {:add_distribution_value, "dist_key", 10.0, _}
-           ] = FakeNif.metrics("dist_key")
+      assert [{:set_gauge, "gauge", 1.0, {:ok, json}}] = FakeNif.metrics("gauge")
+
+      assert Jason.decode!(json) == %{
+               "atom" => "value",
+               "string" => "value",
+               "integer" => 1,
+               "float" => 1.5,
+               "boolean" => true,
+               "none" => nil
+             }
+    end
+
+    @tag mode: :collector
+    test "in collector mode" do
+      CollectorMode.start()
+      set_gauge_with_tags()
+
+      assert OTLP.points(CollectorMode.metrics()["gauge"]) == [
+               {1.0,
+                %{
+                  "atom" => "value",
+                  "string" => "value",
+                  "integer" => 1,
+                  "float" => 1.5,
+                  "boolean" => true,
+                  "none" => ""
+                }}
+             ]
+    end
   end
 
-  @tag :skip_env_test_no_nif
-  test "encodes the tags of a metric as extension data" do
-    start_supervised!(Appsignal.FakeNif)
+  describe "increment_counter/3" do
+    test_in_both_modes "takes integer and float counts, with and without tags" do
+      assert Appsignal.increment_counter("counter") == :ok
+      assert Appsignal.increment_counter("counter", 5) == :ok
+      assert Appsignal.increment_counter("counter", 5, %{:a => "b"}) == :ok
+      assert Appsignal.increment_counter("counter", 5.0) == :ok
+      assert Appsignal.increment_counter("counter", 5.0, %{:a => "b"}) == :ok
+    end
+  end
 
-    Appsignal.set_gauge("key", 10, %{:a => "b"})
-    Appsignal.increment_counter("counter", 5, %{:a => "b"})
-    Appsignal.add_distribution_value("dist_key", 10, %{})
+  describe "increment_counter/3, called more than once" do
+    defp increment_counters do
+      Appsignal.increment_counter("counter")
+      Appsignal.increment_counter("counter", 5, %{tag: "value"})
+      Appsignal.increment_counter("counter", -2.5, %{tag: "value"})
+    end
 
-    assert [{:set_gauge, "key", 10.0, {:ok, ~c"{\"a\":\"b\"}"}}] = FakeNif.metrics("key")
+    test "in agent mode" do
+      AgentMode.start()
+      increment_counters()
 
-    assert [{:increment_counter, "counter", 5.0, {:ok, ~c"{\"a\":\"b\"}"}}] =
-             FakeNif.metrics("counter")
+      assert [
+               {:increment_counter, "counter", 1.0, _},
+               {:increment_counter, "counter", 5.0, _},
+               {:increment_counter, "counter", -2.5, _}
+             ] = FakeNif.metrics("counter")
+    end
 
-    assert [{:add_distribution_value, "dist_key", 10.0, {:ok, ~c"{}"}}] =
-             FakeNif.metrics("dist_key")
+    @tag mode: :collector
+    test "in collector mode" do
+      CollectorMode.start()
+      increment_counters()
+
+      assert {:sum, sum} = CollectorMode.metrics()["counter"]
+      assert sum.aggregation_temporality == :AGGREGATION_TEMPORALITY_DELTA
+      refute sum.is_monotonic
+
+      assert Enum.sort(OTLP.points({:sum, sum})) == [
+               {1.0, %{}},
+               {2.5, %{"tag" => "value"}}
+             ]
+    end
+  end
+
+  describe "add_distribution_value/3" do
+    test_in_both_modes "takes integer and float values, with and without tags" do
+      assert Appsignal.add_distribution_value("dist_key", 10.0) == :ok
+      assert Appsignal.add_distribution_value("dist_key", 10) == :ok
+      assert Appsignal.add_distribution_value("dist_key", 10.0, %{:a => "b"}) == :ok
+      assert Appsignal.add_distribution_value("dist_key", 10, %{:a => "b"}) == :ok
+    end
+  end
+
+  describe "add_distribution_value/3, called more than once" do
+    defp add_distribution_values do
+      Appsignal.add_distribution_value("distribution", 0.5, %{tag: "value"})
+      Appsignal.add_distribution_value("distribution", 10, %{tag: "value"})
+    end
+
+    test "in agent mode" do
+      AgentMode.start()
+      add_distribution_values()
+
+      assert [
+               {:add_distribution_value, "distribution", 0.5, _},
+               {:add_distribution_value, "distribution", 10.0, _}
+             ] = FakeNif.metrics("distribution")
+    end
+
+    @tag mode: :collector
+    test "in collector mode" do
+      CollectorMode.start()
+      add_distribution_values()
+
+      assert {:histogram, histogram} = CollectorMode.metrics()["distribution"]
+      assert histogram.aggregation_temporality == :AGGREGATION_TEMPORALITY_DELTA
+      assert [%{count: 2, sum: 10.5, min: 0.5, max: 10.0} = point] = histogram.data_points
+      assert OTLP.attributes(point) == %{"tag" => "value"}
+    end
+  end
+
+  describe "metrics with a name OpenTelemetry rejects" do
+    defp send_metrics_with_rejected_name do
+      assert Appsignal.set_gauge("a metric", 1) == :ok
+      assert Appsignal.increment_counter("a metric") == :ok
+      assert Appsignal.add_distribution_value("a metric", 1) == :ok
+    end
+
+    test "in agent mode" do
+      AgentMode.start()
+      send_metrics_with_rejected_name()
+
+      assert [
+               {:set_gauge, "a metric", 1.0, _},
+               {:increment_counter, "a metric", 1.0, _},
+               {:add_distribution_value, "a metric", 1.0, _}
+             ] = FakeNif.metrics("a metric")
+    end
+
+    @tag mode: :collector
+    test "in collector mode" do
+      CollectorMode.start()
+      send_metrics_with_rejected_name()
+
+      refute Map.has_key?(CollectorMode.metrics(), "a metric")
+    end
+  end
+
+  test "sends metrics to the agent without starting OpenTelemetry in agent mode" do
+    AgentMode.start()
+
+    assert Appsignal.Metrics.backend() == Appsignal.Metrics.Extension
+    assert Process.whereis(Appsignal.Metrics.OpenTelemetry) == nil
+    assert Process.whereis(:opentelemetry_experimental_sup) == nil
   end
 
   test "Agent environment variables" do
