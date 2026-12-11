@@ -137,4 +137,42 @@ defmodule Appsignal.Test.Nif do
     add(:log, {group, severity, format, message, metadata})
     Nif.log(group, severity, format, message, metadata)
   end
+
+  def set_gauge(key, value, tags) do
+    record(:set_gauge, key, value, tags)
+    Nif.set_gauge(key, value, tags)
+  end
+
+  def increment_counter(key, count, tags) do
+    record(:increment_counter, key, count, tags)
+    Nif.increment_counter(key, count, tags)
+  end
+
+  def add_distribution_value(key, value, tags) do
+    record(:add_distribution_value, key, value, tags)
+    Nif.add_distribution_value(key, value, tags)
+  end
+
+  @doc """
+  The metric calls received so far, oldest first, as `{function, key, value,
+  tags}`, with the tags as `Appsignal.Nif.data_to_json/1` returns them. They
+  are read before the call reaches the extension, which empties them.
+  """
+  def metrics do
+    case get(:metrics) do
+      {:ok, calls} -> Enum.reverse(calls)
+      :error -> []
+    end
+  end
+
+  @doc "The metric calls received so far for the metric named `key`, as `metrics/0` returns them."
+  def metrics(key), do: for({_function, ^key, _value, _tags} = call <- metrics(), do: call)
+
+  # The probes set gauges every few milliseconds, also while this double is
+  # not running.
+  defp record(function, key, value, tags) do
+    add(:metrics, {function, key, value, Nif._data_to_json(tags)})
+  catch
+    :exit, _reason -> :ok
+  end
 end
