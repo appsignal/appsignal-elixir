@@ -64,13 +64,18 @@ defmodule Appsignal.OpenTelemetryTest do
         assert_received {:mode, :collector}
 
         assert is_pid(Process.whereis(:opentelemetry_sup))
+        assert is_pid(Process.whereis(:opentelemetry_experimental_sup))
         refute started?(:opentelemetry)
+        refute started?(:opentelemetry_experimental)
         assert started?(:opentelemetry_exporter)
-        assert Application.get_env(:opentelemetry_exporter, :otlp_endpoint) == @endpoint
-        assert Application.get_env(:opentelemetry_exporter, :otlp_protocol) == :http_protobuf
 
-        assert Application.get_env(:opentelemetry_exporter, :ssl_options)[:cacertfile] ==
-                 Appsignal.Config.ca_file_path()
+        for app <- [:opentelemetry_exporter, :opentelemetry_experimental] do
+          assert Application.get_env(app, :otlp_endpoint) == @endpoint
+          assert Application.get_env(app, :otlp_protocol) == :http_protobuf
+
+          assert Application.get_env(app, :ssl_options)[:cacertfile] ==
+                   Appsignal.Config.ca_file_path()
+        end
       end
 
       test "uses the agent when OpenTelemetry was started before AppSignal" do

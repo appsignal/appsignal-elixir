@@ -7,7 +7,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       only: [capture_integration_log: 1, setup_with_env: 1, until: 1, until: 2]
 
     alias Appsignal.OpenTelemetry
-    alias AppsignalTest.HTTPServer
+    alias AppsignalTest.{CollectorMode, HTTPServer}
     import AppsignalTest.Collector
     import AppsignalTest.OTLP
 
@@ -54,6 +54,27 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       tracer = :opentelemetry.get_tracer(:appsignal_test)
       span_ctx = :otel_tracer.start_span(tracer, name, %{})
       :otel_span.end_span(span_ctx)
+    end
+
+    defp add_to_counter(name, value) do
+      scope = :opentelemetry.instrumentation_scope("appsignal_test", "0.0.0", :undefined)
+      meter = :otel_meter_provider.get_meter(scope)
+      :otel_meter.create_counter(meter, name, %{})
+      :otel_counter.add(:otel_ctx.get_current(), meter, name, value, %{"tag" => "value"})
+    end
+
+    defp lose_provider(supervisor, provider) do
+      pid = Process.whereis(supervisor)
+
+      until(
+        fn ->
+          if Process.whereis(supervisor) == pid do
+            if running = Process.whereis(provider), do: Process.exit(running, :kill)
+            flunk("OpenTelemetry has not given up on #{provider}")
+          end
+        end,
+        5_000
+      )
     end
 
     test "sends the spans it holds to the collector when shut down" do
@@ -251,6 +272,70 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       assert resource["appsignal.config.response_headers"] == {:array_value, []}
     end
 
+    test "sends the metrics it holds to the collector when shut down" do
+      start(%{
+        collector_endpoint: HTTPServer.url(""),
+        name: "AppSignal test suite app",
+        push_api_key: "00000000-0000-0000-0000-000000000000",
+        hostname: "app-1"
+      })
+
+      add_to_counter(:counter, 2)
+      export_span("exported span")
+      assert metric_exports() == []
+
+      stop_sdk()
+
+      metric_exports = metric_exports()
+      assert [{"counter", counter}] = metrics(metric_exports)
+      assert points(counter) == [{2, %{"tag" => "value"}}]
+
+      assert %{
+               "appsignal.config.name" => {:string_value, "AppSignal test suite app"},
+               "appsignal.config.push_api_key" =>
+                 {:string_value, "00000000-0000-0000-0000-000000000000"},
+               "host.name" => {:string_value, "app-1"}
+             } = resource(metric_exports)
+
+      assert resource(metric_exports) == resource(span_exports())
+    end
+
+    test "sends the spans and metrics to the exporters it is given instead" do
+      start(%{collector_endpoint: HTTPServer.url("")},
+        spans: {:otel_exporter_pid, self()},
+        metrics: {:otel_metric_exporter_pid, {:otel_metric, self()}}
+      )
+
+      export_span("exported span")
+      add_to_counter(:counter, 1)
+      stop_sdk()
+
+      assert_received {:span, _span}
+      assert_received {:otel_metric, _metric}
+      assert HTTPServer.requests() == []
+    end
+
+    test "records metrics through a meter fetched after the meter provider stops" do
+      CollectorMode.start()
+      metrics_sdk = Process.whereis(:opentelemetry_experimental_sup)
+      meter_provider = Process.whereis(:otel_meter_provider_global)
+
+      ExUnit.CaptureLog.capture_log(fn ->
+        Process.exit(meter_provider, :kill)
+
+        until(fn ->
+          assert Process.whereis(:otel_meter_provider_global) not in [nil, meter_provider]
+          assert [_reader] = :otel_meter_server.get_readers()
+        end)
+      end)
+
+      add_to_counter(:counter, 2)
+
+      assert %{"counter" => counter} = CollectorMode.metrics()
+      assert points(counter) == [{2, %{"tag" => "value"}}]
+      assert Process.whereis(:opentelemetry_experimental_sup) == metrics_sdk
+    end
+
     test "leaves out options that are not set or empty, but sends a revision and header lists" do
       start(%{
         collector_endpoint: HTTPServer.url("/"),
@@ -412,9 +497,11 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       })
 
       export_span("proxied span")
+      add_to_counter(:proxied_counter, 1)
       stop_sdk()
 
       until(fn -> assert [%{name: "proxied span"}] = spans(span_exports()) end)
+      assert [{"proxied_counter", _data}] = metrics(metric_exports())
     end
 
     defmodule SlowExporter do
@@ -443,6 +530,52 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       refute log =~ "OpenTelemetry stopped"
       refute log =~ "AppSignal restarts OpenTelemetry"
       assert sdk_children() == [:undefined, :undefined]
+    end
+
+    # The metric reader asks its supervisor for the meter provider before it
+    # registers with it. This exporter starts in the reader and suspends that
+    # supervisor until the test resumes it, or for half a second.
+    defmodule HeldReaderExporter do
+      def init(test) do
+        [_reader_sup, supervisor | _] = Process.get(:"$ancestors")
+        holder = spawn(fn -> hold(supervisor) end)
+        await_suspend(supervisor)
+        send(test, {:holder, holder})
+        :otel_metric_exporter_pid.init(test)
+      end
+
+      defp hold(supervisor) do
+        :sys.suspend(supervisor)
+
+        receive do
+          :resume -> :ok
+        after
+          500 -> :ok
+        end
+
+        :sys.resume(supervisor)
+      end
+
+      defp await_suspend(supervisor) do
+        {:messages, messages} = Process.info(supervisor, :messages)
+
+        unless Enum.any?(messages, &match?({:system, _from, :suspend}, &1)) do
+          await_suspend(supervisor)
+        end
+      end
+
+      defdelegate export(metrics, resource, state), to: :otel_metric_exporter_pid
+      defdelegate shutdown(state), to: :otel_metric_exporter_pid
+    end
+
+    test "starts OpenTelemetry once its metric reader has registered" do
+      start(%{collector_endpoint: HTTPServer.url("")}, metrics: {HeldReaderExporter, self()})
+      add_to_counter(:counter, 2)
+      assert_received {:holder, holder}
+      send(holder, :resume)
+
+      assert %{"counter" => counter} = CollectorMode.metrics()
+      assert points(counter) == [{2, %{"tag" => "value"}}]
     end
 
     describe "when AppSignal reloads its configuration" do
@@ -545,12 +678,14 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         assert OpenTelemetry.mode() == :collector
       end
 
-      test "sends the spans it holds to the collector", %{config: config} do
+      test "sends the spans and metrics it holds to the collector", %{config: config} do
         restart_appsignal(config)
         export_span("held span")
+        add_to_counter(:held_counter, 1)
 
         assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
         assert [%{name: "held span"}] = spans(span_exports())
+        assert [{"held_counter", _data}] = metrics(metric_exports())
       end
 
       # A tracer fetched while OpenTelemetry is stopped stays a no-op tracer, so
@@ -569,6 +704,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         refute log =~ "OpenTelemetry did not stop"
         assert OpenTelemetry.mode() == :collector
         assert Process.whereis(:opentelemetry_sup) == nil
+        assert Process.whereis(:opentelemetry_experimental_sup) == nil
 
         :otel_span.end_span(:otel_tracer.start_span(tracer, "span after the stop", %{}))
         Process.sleep(100)
@@ -912,6 +1048,80 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         assert is_pid(sdk_supervisor()) and is_pid(keeper())
       end
 
+      test "starts OpenTelemetry again after the metrics SDK crashes", %{config: config} do
+        restart_appsignal(config)
+
+        log =
+          capture_integration_log(fn ->
+            ExUnit.CaptureLog.capture_log(fn ->
+              :ok = Supervisor.stop(:opentelemetry_experimental_sup, :crash)
+              until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [0] end, 5_000)
+            end)
+          end)
+
+        assert count(log, @stopped <> ".") == 1
+        refute log =~ "AppSignal restarts OpenTelemetry"
+        assert sdk_supervisor() == :undefined
+        assert Process.whereis(:opentelemetry_sup) == nil
+        assert Process.whereis(:opentelemetry_experimental_sup) == nil
+        assert Process.whereis(Appsignal.Metrics.OpenTelemetry) == nil
+
+        log =
+          capture_integration_log(fn ->
+            Appsignal.FakeTimer.fire(:retry)
+            until(fn -> assert Appsignal.FakeTimer.delays(:step_down) == [300_000] end, 5_000)
+          end)
+
+        assert count(log, @started_again) == 1
+        assert is_pid(Process.whereis(:opentelemetry_experimental_sup))
+        assert is_pid(Process.whereis(Appsignal.Metrics.OpenTelemetry))
+      end
+
+      test "starts OpenTelemetry again after its meter provider crashes too often", %{
+        config: config
+      } do
+        restart_appsignal(config)
+        sdk = opentelemetry()
+
+        log =
+          capture_integration_log(fn ->
+            ExUnit.CaptureLog.capture_log(fn ->
+              lose_provider(:otel_meter_provider_sup, :otel_meter_provider_global)
+              until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [0] end, 5_000)
+              assert sdk_supervisor() == :undefined
+
+              Appsignal.FakeTimer.fire(:retry)
+              until(fn -> assert opentelemetry() not in [:undefined, sdk] end, 5_000)
+            end)
+          end)
+
+        assert log =~
+                 "[WARNING] OpenTelemetry's meter provider stopped: :shutdown. " <>
+                   "AppSignal restarts OpenTelemetry."
+
+        refute log =~ "OpenTelemetry stopped"
+
+        add_to_counter(:counter_after_the_crashes, 2)
+        assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
+        assert [{"counter_after_the_crashes", counter}] = metrics(metric_exports())
+        assert points(counter) == [{2, %{"tag" => "value"}}]
+      end
+
+      test "logs a stop of OpenTelemetry as a stop, not as a lost meter provider", %{
+        config: config
+      } do
+        restart_appsignal(config)
+
+        log =
+          capture_integration_log(fn ->
+            give_up()
+            until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [0] end)
+          end)
+
+        assert count(log, @stopped <> ".") == 1
+        refute log =~ "AppSignal restarts OpenTelemetry"
+      end
+
       # Makes OpenTelemetry fail to start until the returned process stops.
       defp block_opentelemetry do
         {:ok, blocker} = Agent.start(fn -> nil end, name: :opentelemetry_sup)
@@ -1112,6 +1322,34 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
 
         refute log =~ @started_again
         assert Process.whereis(:opentelemetry_sup) == nil
+      end
+
+      # The meter provider fails to start when its instruments table exists,
+      # after the metrics SDK has started its supervisor.
+      test "starts OpenTelemetry after the metrics SDK fails to start", %{config: config} do
+        table = :ets.new(:instruments_otel_meter_provider_global, [:named_table, :public])
+
+        log =
+          capture_integration_log(fn ->
+            ExUnit.CaptureLog.capture_log(fn -> restart_appsignal(config) end)
+          end)
+
+        assert count(log, "[appsignal][ERROR] OpenTelemetry metrics failed to start:") == 1
+        assert Process.whereis(:opentelemetry_sup) == nil
+        assert Process.whereis(:opentelemetry_experimental_sup) == nil
+        assert List.keymember?(Application.started_applications(), :appsignal, 0)
+        assert Appsignal.FakeTimer.delays(:retry) == [0]
+
+        :ets.delete(table)
+
+        log =
+          capture_integration_log(fn ->
+            Appsignal.FakeTimer.fire(:retry)
+            until(fn -> assert Appsignal.FakeTimer.delays(:step_down) == [300_000] end, 5_000)
+          end)
+
+        assert count(log, @started_again) == 1
+        assert is_pid(Process.whereis(:opentelemetry_experimental_sup))
       end
 
       test "uses the collector again when AppSignal starts again", %{config: config} do
