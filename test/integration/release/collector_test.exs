@@ -3,6 +3,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
   defmodule AppsignalTest.Integration.Release.CollectorTest do
     use ExUnit.Case
     import AppsignalTest.Collector
+    import AppsignalTest.OTLP
     alias AppsignalTest.{HTTPServer, Release}
 
     @moduletag :release
@@ -29,15 +30,15 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       assert status == 0, output
       assert time < 4_000
 
-      exports = exports()
-      assert spans(exports) == ["release span"]
+      span_exports = span_exports()
+      assert [%{name: "release span"}] = spans(span_exports)
 
       assert %{
                "appsignal.config.name" => "AppSignal runner",
                "appsignal.config.environment" => "test",
                "appsignal.config.push_api_key" => "00000000-0000-0000-0000-000000000000",
                "appsignal.config.language_integration" => @language_integration
-             } = resource(exports)
+             } = resource(span_exports)
     end
   end
 end

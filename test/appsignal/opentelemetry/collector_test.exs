@@ -6,6 +6,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
     alias Appsignal.OpenTelemetry
     alias AppsignalTest.HTTPServer
     import AppsignalTest.Collector
+    import AppsignalTest.OTLP
 
     @language_integration "elixir-#{Application.spec(:appsignal, :vsn)}"
 
@@ -43,12 +44,12 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       })
 
       export_span("exported span")
-      assert exports() == []
+      assert span_exports() == []
 
       stop_sdk()
 
-      exports = exports()
-      assert spans(exports) == ["exported span"]
+      span_exports = span_exports()
+      assert [%{name: "exported span"}] = spans(span_exports)
 
       assert %{
                "appsignal.config.name" => "AppSignal test suite app",
@@ -62,7 +63,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
                "host.name" => "app-1",
                "service.instance.id" => instance_id,
                "process.pid" => pid
-             } = resource(exports)
+             } = resource(span_exports)
 
       assert app_path == File.cwd!()
 
@@ -77,7 +78,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       export_span("exported span")
       stop_sdk()
 
-      resource = resource(exports())
+      resource = resource(span_exports())
       {:ok, hostname} = :inet.gethostname()
 
       assert resource["service.name"] == "app"
@@ -98,7 +99,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       export_span("proxied span")
       stop_sdk()
 
-      until(fn -> assert spans(exports()) == ["proxied span"] end)
+      until(fn -> assert [%{name: "proxied span"}] = spans(span_exports()) end)
     end
 
     defmodule SlowExporter do
@@ -167,7 +168,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         export_span("held span")
 
         assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
-        assert spans(exports()) == ["held span"]
+        assert [%{name: "held span"}] = spans(span_exports())
       end
 
       # A tracer fetched while OpenTelemetry is stopped stays a no-op tracer, so
@@ -187,7 +188,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
 
         :otel_span.end_span(:otel_tracer.start_span(tracer, "span after the stop", %{}))
         Process.sleep(100)
-        assert exports() == []
+        assert span_exports() == []
       end
 
       test "starts and stops no other application while it stops", %{config: config} do
@@ -276,7 +277,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
 
         export_span("span after a crash")
         assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
-        assert spans(exports()) == ["span after a crash"]
+        assert [%{name: "span after a crash"}] = spans(span_exports())
       end
 
       test "gives up on OpenTelemetry when it keeps crashing", %{config: config} do
@@ -329,7 +330,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
 
         export_span("span after a reload")
         assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
-        assert spans(exports()) == ["span after a reload"]
+        assert [%{name: "span after a reload"}] = spans(span_exports())
       end
 
       test "runs reloads requested back to back one after the other", %{config: config} do
@@ -385,7 +386,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         export_span("restarted span")
         assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
 
-        until(fn -> assert spans(exports()) == ["restarted span"] end)
+        until(fn -> assert [%{name: "restarted span"}] = spans(span_exports()) end)
       end
     end
   end
