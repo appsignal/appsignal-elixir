@@ -2,7 +2,7 @@ defmodule Appsignal.OpenTelemetry do
   @moduledoc false
 
   alias Appsignal.{Config, Dependencies, IntegrationLogger, Transmitter}
-  alias Appsignal.OpenTelemetry.{Exporter, Resource}
+  alias Appsignal.OpenTelemetry.{Exporter, Keeper, Resource, SDK}
 
   @version Mix.Project.config()[:version]
   @mode {__MODULE__, :mode}
@@ -13,16 +13,36 @@ defmodule Appsignal.OpenTelemetry do
     :persistent_term.get(@mode, :agent)
   end
 
-  @spec start(map()) :: :agent | :collector
-  def start(config \\ Config.config()) do
+  @doc """
+  Chooses the agent or the collector from `config`, and configures
+  OpenTelemetry for the collector. The `:spans` and `:metrics` options replace
+  the OTLP exporters with other `{module, config}` exporters.
+  """
+  @spec start(map(), keyword()) :: :agent | :collector
+  def start(config \\ Config.config(), exporters \\ []) do
     mode =
       case detect(config) do
         :agent -> :agent
-        :collector -> start_sdk(config)
+        :collector -> start_sdk(config, exporters)
         {:agent, reason} -> fall_back(reason)
       end
 
     :persistent_term.put(@mode, mode)
+    mode
+  end
+
+  @doc """
+  Stops OpenTelemetry in AppSignal's supervisor, chooses the agent or the
+  collector with `start/2`, and starts OpenTelemetry again for the collector.
+  """
+  @spec restart(map(), keyword()) :: :agent | :collector
+  def restart(config, exporters \\ []) do
+    # The keeper takes any stop of the SDK for a failure, and starts it again.
+    _ = Supervisor.terminate_child(Appsignal.Supervisor, {Keeper, SDK})
+    _ = Supervisor.terminate_child(Appsignal.Supervisor, SDK)
+    mode = start(config, exporters)
+    _ = Supervisor.restart_child(Appsignal.Supervisor, SDK)
+    _ = Supervisor.restart_child(Appsignal.Supervisor, {Keeper, SDK})
     mode
   end
 
@@ -52,23 +72,52 @@ defmodule Appsignal.OpenTelemetry do
     end
   end
 
-  defp start_sdk(config) do
+  defp start_sdk(config, exporters) do
     endpoint = String.trim(to_string(config[:collector_endpoint]))
 
-    Application.put_env(:opentelemetry_exporter, :otlp_protocol, :http_protobuf)
-    Application.put_env(:opentelemetry_exporter, :otlp_endpoint, endpoint)
+    # The span exporter reads the environment of opentelemetry_exporter, and
+    # the metric exporter that of opentelemetry_experimental.
+    for app <- [:opentelemetry_exporter, :opentelemetry_experimental] do
+      Application.put_env(app, :otlp_protocol, :http_protobuf)
+      Application.put_env(app, :otlp_endpoint, endpoint)
 
-    case Transmitter.ssl_options() do
-      [] -> Application.delete_env(:opentelemetry_exporter, :ssl_options)
-      options -> Application.put_env(:opentelemetry_exporter, :ssl_options, options)
+      case Transmitter.ssl_options() do
+        [] -> Application.delete_env(app, :ssl_options)
+        options -> Application.put_env(app, :ssl_options, options)
+      end
     end
 
     case Application.ensure_all_started(:opentelemetry_exporter) do
       {:ok, _} ->
-        exporter = {:opentelemetry_exporter, exporter_options(config)}
+        attributes = Resource.build(config)
+
+        span_exporter =
+          Keyword.get(exporters, :spans, {:opentelemetry_exporter, exporter_options(config)})
+
+        metric_exporter =
+          Keyword.get(
+            exporters,
+            :metrics,
+            {:otel_exporter_metrics_otlp, exporter_options(config)}
+          )
 
         Application.put_env(:opentelemetry, :processors, [
-          {:otel_batch_processor, %{exporter: {Exporter, {exporter, Resource.build(config)}}}}
+          {:otel_batch_processor, %{exporter: {Exporter, {span_exporter, attributes}}}}
+        ])
+
+        Application.put_env(:opentelemetry_experimental, :readers, [
+          %{
+            module: :otel_metric_reader,
+            config: %{
+              exporter: {Exporter, {metric_exporter, attributes}},
+              export_interval_ms: 60_000,
+              default_temporality_mapping: %{
+                observable_gauge: :temporality_delta,
+                updown_counter: :temporality_delta,
+                histogram: :temporality_delta
+              }
+            }
+          }
         ])
 
         IntegrationLogger.debug("AppSignal is sending its data to the collector at #{endpoint}.")

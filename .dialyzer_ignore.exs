@@ -21,6 +21,10 @@ List.flatten([
     {"lib/appsignal/opentelemetry/resource.ex", :unknown_function},
     {"lib/appsignal/opentelemetry/sdk.ex", :unknown_function}
   ]),
+  unless_installed.(:opentelemetry_experimental, [
+    {"lib/appsignal/metrics/opentelemetry.ex", :unknown_function},
+    {"test/support/collector_mode.ex", :unknown_function}
+  ]),
   unless_installed.(:phoenix, [
     {"lib/appsignal/phoenix/template/eex_engine.ex", :unknown_function},
     {"lib/appsignal/phoenix/template/exs_engine.ex", :unknown_function}

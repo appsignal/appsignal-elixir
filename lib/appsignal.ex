@@ -100,6 +100,12 @@ defmodule Appsignal do
   @doc false
   @spec initialize() :: :ok
   def initialize do
+    _ = Appsignal.OpenTelemetry.start(configure())
+    :ok
+  end
+
+  @doc false
+  def configure do
     case Appsignal.Dependencies.conflicts() do
       :ok ->
         initialize_extension()
@@ -108,15 +114,15 @@ defmodule Appsignal do
         _ = Config.initialize()
         Config.deactivate()
         Appsignal.Dependencies.log_conflicts(conflicts)
+        %{}
     end
-
-    :ok
   end
 
   defp initialize_extension do
     case {Config.initialize(), Config.configured_as_active?()} do
       {_, false} ->
         Appsignal.IntegrationLogger.info("AppSignal disabled.")
+        %{}
 
       {:ok, true} ->
         Appsignal.IntegrationLogger.debug("AppSignal starting.")
@@ -129,7 +135,7 @@ defmodule Appsignal do
           log_nif_loading_error()
         end
 
-        Appsignal.OpenTelemetry.start()
+        Config.config()
 
       {{:error, :invalid_config}, true} ->
         Appsignal.IntegrationLogger.warn(
@@ -137,6 +143,8 @@ defmodule Appsignal do
             "AppSignal metrics disabled.",
           stderr: true
         )
+
+        %{}
     end
   end
 
@@ -159,8 +167,7 @@ defmodule Appsignal do
   end
 
   def set_gauge(key, value, %{} = tags) when is_float(value) do
-    encoded_tags = Appsignal.Utils.DataEncoder.encode(tags)
-    :ok = Appsignal.Nif.set_gauge(key, value, encoded_tags)
+    Appsignal.Metrics.backend().set_gauge(key, value, tags)
   end
 
   @doc """
@@ -170,8 +177,7 @@ defmodule Appsignal do
   def increment_counter(key, count \\ 1, tags \\ %{})
 
   def increment_counter(key, count, %{} = tags) when is_number(count) do
-    encoded_tags = Appsignal.Utils.DataEncoder.encode(tags)
-    :ok = Appsignal.Nif.increment_counter(key, count + 0.0, encoded_tags)
+    Appsignal.Metrics.backend().increment_counter(key, count + 0.0, tags)
   end
 
   @doc """
@@ -187,8 +193,7 @@ defmodule Appsignal do
   end
 
   def add_distribution_value(key, value, %{} = tags) when is_float(value) do
-    encoded_tags = Appsignal.Utils.DataEncoder.encode(tags)
-    :ok = Appsignal.Nif.add_distribution_value(key, value, encoded_tags)
+    Appsignal.Metrics.backend().add_distribution_value(key, value, tags)
   end
 
   defdelegate instrument(fun), to: Appsignal.Instrumentation

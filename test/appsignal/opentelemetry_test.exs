@@ -8,7 +8,7 @@ defmodule Appsignal.OpenTelemetryTest do
   setup do
     start_supervised!(Appsignal.Test.Nif)
 
-    on_exit(fn -> OpenTelemetry.start(%{}) end)
+    on_exit(fn -> OpenTelemetry.restart(%{}) end)
   end
 
   defp start(config) do
@@ -26,6 +26,7 @@ defmodule Appsignal.OpenTelemetryTest do
     test "uses the agent" do
       assert start(%{}) == {:agent, ""}
       assert OpenTelemetry.SDK.start_link() == :ignore
+      assert Appsignal.Metrics.backend() == Appsignal.Metrics.Extension
     end
 
     test "uses the agent with a blank endpoint" do
@@ -57,17 +58,31 @@ defmodule Appsignal.OpenTelemetryTest do
       end
 
       test "starts OpenTelemetry and uses the collector" do
-        assert {:collector, _log} = start(%{collector_endpoint: @endpoint})
-        start_supervised!(OpenTelemetry.SDK)
+        capture_integration_log(fn ->
+          send(self(), {:mode, OpenTelemetry.restart(%{collector_endpoint: @endpoint})})
+        end)
+
+        assert_received {:mode, :collector}
 
         assert is_pid(Process.whereis(:opentelemetry_sup))
+        assert is_pid(Process.whereis(:opentelemetry_experimental_sup))
         refute started?(:opentelemetry)
+        refute started?(:opentelemetry_experimental)
         assert started?(:opentelemetry_exporter)
-        assert Application.get_env(:opentelemetry_exporter, :otlp_endpoint) == @endpoint
-        assert Application.get_env(:opentelemetry_exporter, :otlp_protocol) == :http_protobuf
 
-        assert Application.get_env(:opentelemetry_exporter, :ssl_options)[:cacertfile] ==
-                 Appsignal.Config.ca_file_path()
+        for app <- [:opentelemetry_exporter, :opentelemetry_experimental] do
+          assert Application.get_env(app, :otlp_endpoint) == @endpoint
+          assert Application.get_env(app, :otlp_protocol) == :http_protobuf
+
+          assert Application.get_env(app, :ssl_options)[:cacertfile] ==
+                   Appsignal.Config.ca_file_path()
+        end
+      end
+
+      test "sends metrics through OpenTelemetry" do
+        start(%{collector_endpoint: @endpoint})
+
+        assert Appsignal.Metrics.backend() == Appsignal.Metrics.OpenTelemetry
       end
 
       test "uses the agent when OpenTelemetry was started before AppSignal" do

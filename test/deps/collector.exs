@@ -14,7 +14,9 @@ opentelemetry =
       [
         {:opentelemetry, ">= 0.0.0"},
         {:opentelemetry_api, ">= 0.0.0"},
-        {:opentelemetry_exporter, ">= 0.0.0"}
+        {:opentelemetry_exporter, ">= 0.0.0"},
+        {:opentelemetry_experimental, ">= 0.0.0"},
+        {:opentelemetry_api_experimental, ">= 0.0.0"}
       ]
   end
 

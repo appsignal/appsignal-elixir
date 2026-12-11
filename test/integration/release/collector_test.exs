@@ -3,6 +3,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
   defmodule AppsignalTest.Integration.Release.CollectorTest do
     use ExUnit.Case
     import AppsignalTest.Collector
+    import AppsignalTest.OTLP
     alias AppsignalTest.{HTTPServer, Release}
 
     @moduletag :release
@@ -18,7 +19,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       :ok
     end
 
-    test "boots in collector mode and sends its spans as it stops", %{path: path} do
+    test "boots in collector mode and sends its spans and metrics as it stops", %{path: path} do
       {port, output} = Release.start(path, %{"APPSIGNAL_COLLECTOR_ENDPOINT" => HTTPServer.url()})
       assert output =~ "mode: collector"
       assert output =~ "sdk: running"
@@ -29,8 +30,8 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       assert status == 0, output
       assert time < 4_000
 
-      exports = exports()
-      assert spans(exports) == ["release span"]
+      span_exports = span_exports()
+      assert [%{name: "release span"}] = spans(span_exports)
 
       assert %{
                "appsignal.config.name" => {:string_value, "AppSignal runner"},
@@ -40,7 +41,12 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
                "appsignal.config.language_integration" => {:string_value, @language_integration},
                "appsignal.config.filter_request_payload" => {:array_value, []},
                "appsignal.config.send_request_payload" => {:bool_value, true}
-             } = resource(exports)
+             } = resource(span_exports)
+
+      metric_exports = metric_exports()
+      assert resource(metric_exports) == resource(span_exports)
+      assert %{"release_counter" => counter} = Map.new(metrics(metric_exports))
+      assert points(counter) == [{1, %{}}]
     end
   end
 end
