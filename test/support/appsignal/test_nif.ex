@@ -1,6 +1,36 @@
 defmodule Appsignal.Test.Nif do
+  @behaviour Appsignal.NifBehaviour
   use Appsignal.Test.Wrapper
   alias Appsignal.Nif
+
+  @defaults %{
+    loaded?: true,
+    running_in_container?: true,
+    run_diagnose: false,
+    diagnose: "%{}"
+  }
+
+  def update(pid_or_module, key, value) do
+    Agent.update(pid_or_module, &Map.put(&1, key, value))
+  end
+
+  def loaded?, do: setting(:loaded?)
+  def running_in_container?, do: setting(:running_in_container?)
+
+  def diagnose do
+    if setting(:run_diagnose) do
+      Nif.diagnose()
+    else
+      setting(:diagnose)
+    end
+  end
+
+  defp setting(key) do
+    case get(key) do
+      {:ok, value} -> value
+      :error -> Map.fetch!(@defaults, key)
+    end
+  end
 
   def create_root_span(namespace) do
     add(:create_root_span, {namespace})

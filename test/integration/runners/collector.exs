@@ -1,8 +1,8 @@
 # Starts the test application, prints the mode AppSignal chose and the
 # OpenTelemetry applications that are started, ends a span started through the
 # OpenTelemetry API and stops the VM. The test build of AppSignal reads whether
-# its extension loaded from Appsignal.FakeNif, which has to run first.
-{:ok, _} = Appsignal.FakeNif.start_link()
+# its extension loaded from Appsignal.Test.Nif, which has to run first.
+{:ok, _} = Appsignal.Test.Nif.start_link()
 {:ok, _} = Application.ensure_all_started(:appsignal_test_app)
 
 started =

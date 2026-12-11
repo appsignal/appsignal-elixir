@@ -2,7 +2,7 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
   use ExUnit.Case
   import ExUnit.CaptureIO
   import AppsignalTest.Utils
-  alias Appsignal.{Diagnose.FakeInstallationReport, Diagnose.FakeReport, FakeNif, FakeSystem}
+  alias Appsignal.{Diagnose.FakeInstallationReport, Diagnose.FakeReport, FakeSystem, Test}
 
   @appsignal_version to_string(Application.spec(:appsignal, :vsn))
   @agent_version Appsignal.Agent.version()
@@ -24,9 +24,9 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
 
     fake_report = start_supervised!(FakeReport)
     fake_system = start_supervised!(Appsignal.FakeSystem)
-    fake_nif = start_supervised!(Appsignal.FakeNif)
+    test_nif = start_supervised!(Test.Nif)
     # Set loaded? to the actual state of the Nif
-    Appsignal.FakeNif.update(fake_nif, :loaded?, Appsignal.Nif.loaded?())
+    Test.Nif.update(test_nif, :loaded?, Appsignal.Nif.loaded?())
 
     fake_installation_report = start_supervised!(FakeInstallationReport)
 
@@ -50,7 +50,7 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
       %{
         fake_report: fake_report,
         fake_system: fake_system,
-        fake_nif: fake_nif,
+        test_nif: test_nif,
         fake_installation_report: fake_installation_report
       }
     }
@@ -392,8 +392,8 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
   describe "when Nif is loaded" do
     @describetag :skip_env_test_no_nif
 
-    setup %{fake_nif: fake_nif} do
-      FakeNif.update(fake_nif, :loaded?, true)
+    setup %{test_nif: test_nif} do
+      Test.Nif.update(test_nif, :loaded?, true)
     end
 
     test "outputs that the Nif is loaded" do
@@ -409,8 +409,8 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
   end
 
   describe "when Nif is not loaded" do
-    setup %{fake_nif: fake_nif} do
-      FakeNif.update(fake_nif, :loaded?, false)
+    setup %{test_nif: test_nif} do
+      Test.Nif.update(test_nif, :loaded?, false)
     end
 
     test "outputs that the Nif is not loaded" do
@@ -485,8 +485,8 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
   end
 
   describe "when running in a container" do
-    setup %{fake_nif: fake_nif} do
-      FakeNif.update(fake_nif, :running_in_container?, true)
+    setup %{test_nif: test_nif} do
+      Test.Nif.update(test_nif, :running_in_container?, true)
     end
 
     test "outputs Running in container: true" do
@@ -502,8 +502,8 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
   end
 
   describe "when not running in a container" do
-    setup %{fake_nif: fake_nif} do
-      FakeNif.update(fake_nif, :running_in_container?, false)
+    setup %{test_nif: test_nif} do
+      Test.Nif.update(test_nif, :running_in_container?, false)
     end
 
     test "outputs Running in container: false" do
@@ -550,8 +550,8 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
 
   @tag :skip_env_test_no_nif
   @tag :skip
-  test "runs agent in diagnose mode", %{fake_nif: fake_nif} do
-    FakeNif.update(fake_nif, :run_diagnose, true)
+  test "runs agent in diagnose mode", %{test_nif: test_nif} do
+    Test.Nif.update(test_nif, :run_diagnose, true)
     output = run()
     {:ok, working_directory_stat} = File.stat("/tmp/appsignal")
     assert String.contains?(output, "Agent diagnostics")
@@ -582,8 +582,8 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
 
   @tag :skip_env_test_no_nif
   @tag :skip
-  test "adds agent report to report", %{fake_report: fake_report, fake_nif: fake_nif} do
-    FakeNif.update(fake_nif, :run_diagnose, true)
+  test "adds agent report to report", %{fake_report: fake_report, test_nif: test_nif} do
+    Test.Nif.update(test_nif, :run_diagnose, true)
     run()
     report = received_report(fake_report)
     {:ok, working_directory_stat} = File.stat("/tmp/appsignal")
@@ -613,8 +613,8 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
   describe "when config is not active" do
     @tag :skip_env_test_no_nif
     @tag :skip
-    test "runs agent in diagnose mode, but doesn't change the active state", %{fake_nif: fake_nif} do
-      FakeNif.update(fake_nif, :run_diagnose, true)
+    test "runs agent in diagnose mode, but doesn't change the active state", %{test_nif: test_nif} do
+      Test.Nif.update(test_nif, :run_diagnose, true)
 
       output = with_config(%{active: false}, &run/0)
       {:ok, working_directory_stat} = File.stat("/tmp/appsignal")
@@ -647,8 +647,8 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
 
     @tag :skip_env_test_no_nif
     @tag :skip
-    test "adds agent report to report", %{fake_report: fake_report, fake_nif: fake_nif} do
-      FakeNif.update(fake_nif, :run_diagnose, true)
+    test "adds agent report to report", %{fake_report: fake_report, test_nif: test_nif} do
+      Test.Nif.update(test_nif, :run_diagnose, true)
       run()
       report = received_report(fake_report)
       {:ok, working_directory_stat} = File.stat("/tmp/appsignal")
@@ -677,8 +677,8 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
   end
 
   describe "when extension is not loaded" do
-    setup %{fake_nif: fake_nif} do
-      FakeNif.update(fake_nif, :loaded?, false)
+    setup %{test_nif: test_nif} do
+      Test.Nif.update(test_nif, :loaded?, false)
     end
 
     test "agent diagnostics is not run" do
@@ -694,9 +694,9 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
   end
 
   describe "when extension output is invalid JSON" do
-    setup %{fake_nif: fake_nif} do
-      FakeNif.update(fake_nif, :loaded?, true)
-      FakeNif.update(fake_nif, :diagnose, "agent_report_string")
+    setup %{test_nif: test_nif} do
+      Test.Nif.update(test_nif, :loaded?, true)
+      Test.Nif.update(test_nif, :diagnose, "agent_report_string")
     end
 
     test "agent diagnostics report prints an error" do
@@ -714,9 +714,9 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
   end
 
   describe "when extension output is missing a test" do
-    setup %{fake_nif: fake_nif} do
-      FakeNif.update(fake_nif, :loaded?, true)
-      FakeNif.update(fake_nif, :diagnose, ~s(
+    setup %{test_nif: test_nif} do
+      Test.Nif.update(test_nif, :loaded?, true)
+      Test.Nif.update(test_nif, :diagnose, ~s(
         {
           "extension": { "config": { "valid": { "result": true } } }
         }
@@ -752,9 +752,9 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
   end
 
   describe "when the agent diagnose report contains an error" do
-    setup %{fake_nif: fake_nif} do
-      FakeNif.update(fake_nif, :loaded?, true)
-      FakeNif.update(fake_nif, :diagnose, ~s({ "error": "fatal error" }))
+    setup %{test_nif: test_nif} do
+      Test.Nif.update(test_nif, :loaded?, true)
+      Test.Nif.update(test_nif, :diagnose, ~s({ "error": "fatal error" }))
     end
 
     test "prints the error" do
@@ -769,9 +769,9 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
   end
 
   describe "when an agent diagnose report test contains an error" do
-    setup %{fake_nif: fake_nif} do
-      FakeNif.update(fake_nif, :loaded?, true)
-      FakeNif.update(fake_nif, :diagnose, ~s(
+    setup %{test_nif: test_nif} do
+      Test.Nif.update(test_nif, :loaded?, true)
+      Test.Nif.update(test_nif, :diagnose, ~s(
         {
           "agent": { "boot": { "started": { "result": false, "error": "my error" } } }
         }
@@ -786,9 +786,9 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
   end
 
   describe "when an agent diagnose report test contains command output" do
-    setup %{fake_nif: fake_nif} do
-      FakeNif.update(fake_nif, :loaded?, true)
-      FakeNif.update(fake_nif, :diagnose, ~s(
+    setup %{test_nif: test_nif} do
+      Test.Nif.update(test_nif, :loaded?, true)
+      Test.Nif.update(test_nif, :diagnose, ~s(
         {
           "agent": { "boot": { "started": { "result": false, "output": "my output" } } }
         }
@@ -935,9 +935,9 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
     test "outputs writable and creates log file", %{
       log_dir_path: log_dir_path,
       "appsignal.log": log_file_path,
-      fake_nif: fake_nif
+      test_nif: test_nif
     } do
-      FakeNif.update(fake_nif, :run_diagnose, true)
+      Test.Nif.update(test_nif, :run_diagnose, true)
       output = run()
 
       assert String.contains?(
@@ -956,9 +956,9 @@ defmodule Mix.Tasks.Appsignal.DiagnoseTest do
       log_dir_path: log_dir_path,
       "appsignal.log": log_file_path,
       fake_report: fake_report,
-      fake_nif: fake_nif
+      test_nif: test_nif
     } do
-      FakeNif.update(fake_nif, :run_diagnose, true)
+      Test.Nif.update(test_nif, :run_diagnose, true)
       run()
       paths = received_report(fake_report)[:paths]
 
