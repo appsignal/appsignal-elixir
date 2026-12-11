@@ -884,6 +884,54 @@ defmodule AppsignalSpanTest do
     end
   end
 
+  describe ".set_attribute/3, with an integer above the 64-bit range" do
+    setup :create_root_span
+
+    setup %{span: span} do
+      %{return: Span.set_attribute(span, "key", 9_223_372_036_854_775_808)}
+    end
+
+    test "returns the span", %{return: return, span: span} do
+      assert return == span
+    end
+
+    test "sets the attribute as a bigint string through the Nif", %{
+      span: %Span{reference: reference}
+    } do
+      assert [{^reference, "key", "bigint:9223372036854775808"}] =
+               Test.Nif.get!(:set_span_attribute_string)
+    end
+
+    @tag :skip_env_test_no_nif
+    test "sets the attribute as a bigint string", %{span: span} do
+      assert %{"attributes" => %{"key" => "bigint:9223372036854775808"}} = Span.to_map(span)
+    end
+  end
+
+  describe ".set_attribute/3, with an integer below the 64-bit range" do
+    setup :create_root_span
+
+    setup %{span: span} do
+      %{return: Span.set_attribute(span, "key", -9_223_372_036_854_775_809)}
+    end
+
+    test "returns the span", %{return: return, span: span} do
+      assert return == span
+    end
+
+    test "sets the attribute as a bigint string through the Nif", %{
+      span: %Span{reference: reference}
+    } do
+      assert [{^reference, "key", "bigint:-9223372036854775809"}] =
+               Test.Nif.get!(:set_span_attribute_string)
+    end
+
+    @tag :skip_env_test_no_nif
+    test "sets the attribute as a bigint string", %{span: span} do
+      assert %{"attributes" => %{"key" => "bigint:-9223372036854775809"}} = Span.to_map(span)
+    end
+  end
+
   describe ".set_sql/2" do
     setup :create_root_span
 
