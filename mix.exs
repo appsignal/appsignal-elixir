@@ -228,6 +228,9 @@ defmodule Appsignal.Mixfile do
   # Its dependencies are test-only, so they never reach the published
   # package. Each set has its own lockfile and build directory, so switching
   # between sets does not resolve or compile another set's dependencies again.
+  # A set's name followed by `-collector`, such as `ecto-collector` or
+  # `none-collector`, adds the OpenTelemetry packages collector mode needs,
+  # from test/deps/shared/collector.exs.
   defp dependency_set do
     set = ci_version("_APPSIGNAL_TEST_DEPS")
     if as_dependency?() or set == "none", do: nil, else: set
@@ -255,15 +258,32 @@ defmodule Appsignal.Mixfile do
         []
 
       name ->
+        name |> set_deps() |> Enum.map(&test_only/1)
+    end
+  end
+
+  defp set_deps("none"), do: []
+
+  defp set_deps(name) do
+    case String.replace_suffix(name, "-collector", "") do
+      ^name ->
         path = "test/deps/#{name}.exs"
 
         unless File.exists?(path) do
           sets = "test/deps/*.exs" |> Path.wildcard() |> Enum.map(&Path.basename(&1, ".exs"))
-          Mix.raise("No dependency set named #{name}. Available: #{Enum.join(sets, ", ")}")
+
+          Mix.raise(
+            "No dependency set named #{name}. Available: #{Enum.join(sets, ", ")}, " <>
+              "and each of them or none followed by -collector"
+          )
         end
 
         {deps, _binding} = Code.eval_file(path)
-        Enum.map(deps, &test_only/1)
+        deps
+
+      base ->
+        {collector, _binding} = Code.eval_file("test/deps/shared/collector.exs")
+        set_deps(base) ++ collector
     end
   end
 

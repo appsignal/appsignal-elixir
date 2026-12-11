@@ -5,11 +5,13 @@ if Appsignal.Dependencies.present?(:ecto_sql) do
 
   defmodule Appsignal.EctoTest do
     use AppsignalTest.IntegrationCase
+    use AppsignalTest.Modes
     import AppsignalTest.Utils, only: [with_config: 2]
     import Ecto.Query
-    alias Appsignal.FakeAppsignal
+    alias Appsignal.Test
     alias Appsignal.Test.Repo
     alias AppsignalTest.Ecto.{Actor, Character, Database, Movie, OtherRepo}
+    alias AppsignalTest.OTLP
 
     setup do
       Database.start(Repo)
@@ -285,56 +287,134 @@ if Appsignal.Dependencies.present?(:ecto_sql) do
 
     describe "the metrics recorded for a query" do
       setup do
-        fake_appsignal = start_supervised!(FakeAppsignal)
         insert_movie()
-        [fake_appsignal: fake_appsignal]
+        :ok
       end
 
-      test "are tagged by repo and hostname, and by repo and source", %{
-        fake_appsignal: fake_appsignal
-      } do
+      test "in agent mode" do
+        AgentMode.start()
         Repo.all(Movie)
 
-        hostname = %{repo: "Appsignal.Test.Repo", hostname: "Bobs-MBP.example.com"}
-        source = %{repo: "Appsignal.Test.Repo", source: "movies"}
+        hostname = {:ok, ~c({"hostname":"Bobs-MBP.example.com","repo":"Appsignal.Test.Repo"})}
+        source = {:ok, ~c({"repo":"Appsignal.Test.Repo","source":"movies"})}
 
-        for metric <- ~w(ecto_query_time ecto_decode_time ecto_total_time) do
-          assert [%{tags: ^source, value: value}, %{tags: ^hostname, value: value} | _] =
-                   FakeAppsignal.get_distribution_values(fake_appsignal, metric)
+        assert [
+                 {:add_distribution_value, "ecto_query_time", query_time, ^hostname},
+                 {:add_distribution_value, "ecto_query_time", query_time, ^source}
+               ] = Test.Nif.metrics("ecto_query_time")
 
-          assert is_float(value) and value >= 0
-        end
+        assert [{:add_distribution_value, "ecto_queue_time", _queue_time, ^hostname}] =
+                 Test.Nif.metrics("ecto_queue_time")
 
-        for metric <- ~w(ecto_queue_time ecto_idle_time) do
-          assert [%{tags: ^hostname, value: value} | _] =
-                   FakeAppsignal.get_distribution_values(fake_appsignal, metric)
+        assert [
+                 {:add_distribution_value, "ecto_decode_time", decode_time, ^hostname},
+                 {:add_distribution_value, "ecto_decode_time", decode_time, ^source}
+               ] = Test.Nif.metrics("ecto_decode_time")
 
-          assert is_float(value) and value >= 0
-        end
+        assert [{:add_distribution_value, "ecto_idle_time", _idle_time, ^hostname}] =
+                 Test.Nif.metrics("ecto_idle_time")
+
+        assert [
+                 {:add_distribution_value, "ecto_total_time", total_time, ^hostname},
+                 {:add_distribution_value, "ecto_total_time", total_time, ^source}
+               ] = Test.Nif.metrics("ecto_total_time")
       end
 
-      test "are tagged by hostname only for a query without a source", %{
-        fake_appsignal: fake_appsignal
-      } do
+      @tag mode: :collector
+      test "in collector mode" do
+        CollectorMode.start()
+        Repo.all(Movie)
+        metrics = CollectorMode.metrics()
+
+        hostname = %{"hostname" => "Bobs-MBP.example.com", "repo" => "Appsignal.Test.Repo"}
+        source = %{"repo" => "Appsignal.Test.Repo", "source" => "movies"}
+
+        assert {:histogram, %{data_points: [_, _]}} = query_time = metrics["ecto_query_time"]
+        assert %{count: 1, sum: query_sum} = OTLP.point(query_time, hostname)
+        assert %{count: 1, sum: ^query_sum} = OTLP.point(query_time, source)
+
+        assert {:histogram, %{data_points: [_]}} = queue_time = metrics["ecto_queue_time"]
+        assert %{count: 1} = OTLP.point(queue_time, hostname)
+
+        assert {:histogram, %{data_points: [_, _]}} = decode_time = metrics["ecto_decode_time"]
+        assert %{count: 1, sum: decode_sum} = OTLP.point(decode_time, hostname)
+        assert %{count: 1, sum: ^decode_sum} = OTLP.point(decode_time, source)
+
+        assert {:histogram, %{data_points: [_]}} = idle_time = metrics["ecto_idle_time"]
+        assert %{count: 1} = OTLP.point(idle_time, hostname)
+
+        assert {:histogram, %{data_points: [_, _]}} = total_time = metrics["ecto_total_time"]
+        assert %{count: 1, sum: total_sum} = OTLP.point(total_time, hostname)
+        assert %{count: 1, sum: ^total_sum} = OTLP.point(total_time, source)
+      end
+    end
+
+    describe "the metrics recorded for a query without a source" do
+      test "in agent mode" do
+        AgentMode.start()
         Repo.transaction(fn -> :ok end)
 
-        for metric <- ~w(ecto_query_time ecto_total_time) do
-          assert [commit, begin | _] =
-                   FakeAppsignal.get_distribution_values(fake_appsignal, metric)
+        hostname = {:ok, ~c({"hostname":"Bobs-MBP.example.com","repo":"Appsignal.Test.Repo"})}
 
-          assert Map.keys(commit.tags) == [:hostname, :repo]
-          assert Map.keys(begin.tags) == [:hostname, :repo]
-        end
+        assert [
+                 {:add_distribution_value, "ecto_query_time", _begin, ^hostname},
+                 {:add_distribution_value, "ecto_query_time", _commit, ^hostname}
+               ] = Test.Nif.metrics("ecto_query_time")
+
+        assert [
+                 {:add_distribution_value, "ecto_total_time", _begin, ^hostname},
+                 {:add_distribution_value, "ecto_total_time", _commit, ^hostname}
+               ] = Test.Nif.metrics("ecto_total_time")
       end
 
-      test "are also recorded inside an instrumented function", %{
-        fake_appsignal: fake_appsignal
-      } do
-        start = length(FakeAppsignal.get_distribution_values(fake_appsignal, "ecto_total_time"))
+      @tag mode: :collector
+      test "in collector mode" do
+        CollectorMode.start()
+        Repo.transaction(fn -> :ok end)
+        metrics = CollectorMode.metrics()
+
+        hostname = %{"hostname" => "Bobs-MBP.example.com", "repo" => "Appsignal.Test.Repo"}
+
+        assert {:histogram, %{data_points: [_]}} = query_time = metrics["ecto_query_time"]
+        assert %{count: 2} = OTLP.point(query_time, hostname)
+
+        assert {:histogram, %{data_points: [_]}} = total_time = metrics["ecto_total_time"]
+        assert %{count: 2} = OTLP.point(total_time, hostname)
+      end
+    end
+
+    describe "the metrics recorded for a query inside an instrumented function" do
+      setup do
+        insert_movie()
+        :ok
+      end
+
+      test "in agent mode" do
+        AgentMode.start()
         instrumented(fn -> Repo.all(Movie) end)
 
-        assert length(FakeAppsignal.get_distribution_values(fake_appsignal, "ecto_total_time")) ==
-                 start + 2
+        hostname = {:ok, ~c({"hostname":"Bobs-MBP.example.com","repo":"Appsignal.Test.Repo"})}
+        source = {:ok, ~c({"repo":"Appsignal.Test.Repo","source":"movies"})}
+
+        assert [
+                 {:add_distribution_value, "ecto_total_time", total_time, ^hostname},
+                 {:add_distribution_value, "ecto_total_time", total_time, ^source}
+               ] = Test.Nif.metrics("ecto_total_time")
+      end
+
+      @tag mode: :collector
+      test "in collector mode" do
+        CollectorMode.start()
+        instrumented(fn -> Repo.all(Movie) end)
+
+        hostname = %{"hostname" => "Bobs-MBP.example.com", "repo" => "Appsignal.Test.Repo"}
+        source = %{"repo" => "Appsignal.Test.Repo", "source" => "movies"}
+
+        assert {:histogram, %{data_points: [_, _]}} =
+                 total_time = CollectorMode.metrics()["ecto_total_time"]
+
+        assert %{count: 1, sum: total_sum} = OTLP.point(total_time, hostname)
+        assert %{count: 1, sum: ^total_sum} = OTLP.point(total_time, source)
       end
     end
 
@@ -468,45 +548,111 @@ end
 
 defmodule Appsignal.Ecto.HandleEventTest do
   use ExUnit.Case
-  alias Appsignal.{FakeAppsignal, Test}
+  use AppsignalTest.Modes
+  alias Appsignal.Test
+  alias AppsignalTest.OTLP
 
   setup do
     start_supervised!(Test.Nif)
     start_supervised!(Test.Tracer)
     start_supervised!(Test.Span)
     start_supervised!(Test.Monitor)
-    [fake_appsignal: start_supervised!(FakeAppsignal)]
+    :ok
   end
 
-  describe "handle_event/4" do
-    test "emits only hostname-tagged distributions for an event without a source", %{
-      fake_appsignal: fake_appsignal
-    } do
+  describe "handle_event/4, for an event without a source" do
+    @tag :skip_env_test_no_nif
+    test "in agent mode" do
+      AgentMode.start()
       handle_event(%{query_time: 5_386_000, total_time: 5_386_000}, %{query: "SELECT 1"})
 
-      for metric <- ~w(ecto_query_time ecto_total_time) do
-        assert [%{value: 5.386, tags: %{repo: "Appsignal.Test.Repo", hostname: _}}] =
-                 FakeAppsignal.get_distribution_values(fake_appsignal, metric)
-      end
+      hostname = {:ok, ~c({"hostname":"Bobs-MBP.example.com","repo":"Appsignal.Test.Repo"})}
 
-      for metric <- ~w(ecto_queue_time ecto_decode_time ecto_idle_time) do
-        assert FakeAppsignal.get_distribution_values(fake_appsignal, metric) == []
-      end
+      assert Test.Nif.metrics("ecto_query_time") == [
+               {:add_distribution_value, "ecto_query_time", 5.386, hostname}
+             ]
+
+      assert Test.Nif.metrics("ecto_total_time") == [
+               {:add_distribution_value, "ecto_total_time", 5.386, hostname}
+             ]
     end
 
-    test "skips measurements that are nil", %{fake_appsignal: fake_appsignal} do
+    @tag mode: :collector
+    test "in collector mode" do
+      CollectorMode.start()
+      handle_event(%{query_time: 5_386_000, total_time: 5_386_000}, %{query: "SELECT 1"})
+      metrics = CollectorMode.metrics()
+
+      hostname = %{"hostname" => "Bobs-MBP.example.com", "repo" => "Appsignal.Test.Repo"}
+
+      assert {:histogram, %{data_points: [_]}} = query_time = metrics["ecto_query_time"]
+      assert %{count: 1, sum: 5.386} = OTLP.point(query_time, hostname)
+
+      assert {:histogram, %{data_points: [_]}} = total_time = metrics["ecto_total_time"]
+      assert %{count: 1, sum: 5.386} = OTLP.point(total_time, hostname)
+    end
+  end
+
+  describe "handle_event/4, with a measurement that is nil" do
+    test "in agent mode" do
+      AgentMode.start()
+
       handle_event(%{query_time: 5_386_000, idle_time: nil, total_time: 8_829_000}, %{
         query: "SELECT 1",
         source: "users"
       })
 
-      assert FakeAppsignal.get_distribution_values(fake_appsignal, "ecto_idle_time") == []
-      assert [_, _] = FakeAppsignal.get_distribution_values(fake_appsignal, "ecto_query_time")
+      assert Test.Nif.metrics("ecto_idle_time") == []
+
+      assert [
+               {:add_distribution_value, "ecto_query_time", 5.386, _hostname},
+               {:add_distribution_value, "ecto_query_time", 5.386, _source}
+             ] = Test.Nif.metrics("ecto_query_time")
+
+      assert [
+               {:add_distribution_value, "ecto_total_time", 8.829, _hostname},
+               {:add_distribution_value, "ecto_total_time", 8.829, _source}
+             ] = Test.Nif.metrics("ecto_total_time")
     end
 
-    test "does nothing for an event without a total time", %{fake_appsignal: fake_appsignal} do
+    @tag mode: :collector
+    test "in collector mode" do
+      CollectorMode.start()
+
+      handle_event(%{query_time: 5_386_000, idle_time: nil, total_time: 8_829_000}, %{
+        query: "SELECT 1",
+        source: "users"
+      })
+
+      metrics = CollectorMode.metrics()
+
+      hostname = %{"hostname" => "Bobs-MBP.example.com", "repo" => "Appsignal.Test.Repo"}
+      source = %{"repo" => "Appsignal.Test.Repo", "source" => "users"}
+
+      refute Map.has_key?(metrics, "ecto_idle_time")
+
+      assert {:histogram, %{data_points: [_, _]}} = query_time = metrics["ecto_query_time"]
+      assert %{count: 1, sum: 5.386} = OTLP.point(query_time, hostname)
+      assert %{count: 1, sum: 5.386} = OTLP.point(query_time, source)
+
+      assert {:histogram, %{data_points: [_, _]}} = total_time = metrics["ecto_total_time"]
+      assert %{count: 1, sum: 8.829} = OTLP.point(total_time, hostname)
+      assert %{count: 1, sum: 8.829} = OTLP.point(total_time, source)
+    end
+  end
+
+  describe "handle_event/4, for an event without a total time" do
+    test "in agent mode" do
+      AgentMode.start()
       handle_event(%{query_time: 5_386_000}, %{query: "SELECT 1"})
-      assert FakeAppsignal.get_distribution_values(fake_appsignal, "ecto_query_time") == []
+      assert Test.Nif.metrics("ecto_query_time") == []
+    end
+
+    @tag mode: :collector
+    test "in collector mode" do
+      CollectorMode.start()
+      handle_event(%{query_time: 5_386_000}, %{query: "SELECT 1"})
+      refute Map.has_key?(CollectorMode.metrics(), "ecto_query_time")
     end
   end
 

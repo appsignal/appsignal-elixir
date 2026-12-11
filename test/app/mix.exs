@@ -37,7 +37,14 @@ defmodule AppsignalTest.App.MixProject do
   defp dependency_set("none"), do: []
 
   defp dependency_set(set) do
-    {deps, _binding} = Code.eval_file("test/deps/#{set}.exs")
-    deps
+    case String.replace_suffix(set, "-collector", "") do
+      ^set ->
+        {deps, _binding} = Code.eval_file("test/deps/#{set}.exs")
+        deps
+
+      base ->
+        {collector, _binding} = Code.eval_file("test/deps/shared/collector.exs")
+        dependency_set(base) ++ collector
+    end
   end
 end

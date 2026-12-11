@@ -1,7 +1,7 @@
 # An application that depends on this package, which AppsignalTest.Release
 # builds as a release, so the tests in test/integration/release start
-# AppSignal from a release's boot script. With the collector dependency set, it
-# also depends on appsignal_opentelemetry.
+# AppSignal from a release's boot script. With a `-collector` dependency set,
+# such as none-collector, it also depends on appsignal_opentelemetry.
 defmodule AppsignalReleaseApp.MixProject do
   use Mix.Project
 
@@ -27,9 +27,11 @@ defmodule AppsignalReleaseApp.MixProject do
     [mod: {AppsignalReleaseApp, []}, extra_applications: [:logger]]
   end
 
-  defp opentelemetry("collector") do
-    [{:appsignal_opentelemetry, path: "../../packages/opentelemetry"}]
+  defp opentelemetry(set) do
+    if String.ends_with?(set, "-collector") do
+      [{:appsignal_opentelemetry, path: "../../packages/opentelemetry"}]
+    else
+      []
+    end
   end
-
-  defp opentelemetry(_set), do: []
 end
