@@ -8,4 +8,12 @@ defmodule Appsignal.Logs do
               metadata :: map(),
               format :: Appsignal.Logger.format()
             ) :: :ok
+
+  @spec backend() :: module()
+  def backend do
+    case Appsignal.OpenTelemetry.mode() do
+      :collector -> Appsignal.Logs.OpenTelemetry
+      :agent -> Appsignal.Logs.Extension
+    end
+  end
 end

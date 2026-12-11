@@ -27,6 +27,7 @@ defmodule Appsignal.OpenTelemetryTest do
       assert start(%{}) == {:agent, ""}
       assert OpenTelemetry.SDK.start_link() == :ignore
       assert Appsignal.Metrics.backend() == Appsignal.Metrics.Extension
+      assert Appsignal.Logs.backend() == Appsignal.Logs.Extension
     end
 
     test "uses the agent with a blank endpoint" do
@@ -79,10 +80,11 @@ defmodule Appsignal.OpenTelemetryTest do
         end
       end
 
-      test "sends metrics through OpenTelemetry" do
+      test "sends metrics and logs through OpenTelemetry" do
         start(%{collector_endpoint: @endpoint})
 
         assert Appsignal.Metrics.backend() == Appsignal.Metrics.OpenTelemetry
+        assert Appsignal.Logs.backend() == Appsignal.Logs.OpenTelemetry
       end
 
       test "finds the functions of the OpenTelemetry packages that logs call" do
