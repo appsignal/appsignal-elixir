@@ -56,9 +56,10 @@ defmodule Appsignal.OpenTelemetry.Resource do
       {"appsignal.config.name", string(config[:name])},
       {"appsignal.config.environment", string(config[:env])},
       {"appsignal.config.push_api_key", string(config[:push_api_key])},
-      {"appsignal.config.revision", string(config[:revision]) || "unknown"},
+      {"appsignal.config.revision", string(config[:revision]) || revision() || "unknown"},
       {"appsignal.config.app_path", app_path()},
       {"appsignal.config.otp_app", string(config[:otp_app])},
+      {"appsignal.config.platform", platform()},
       {"appsignal.config.language_integration", "elixir-#{@version}"},
       {"service.name", string(config[:service_name]) || "app"},
       {"host.name", string(config[:hostname]) || hostname() || "unknown"},
@@ -114,9 +115,27 @@ defmodule Appsignal.OpenTelemetry.Resource do
     end
   end
 
+  # The environment variables deployment platforms name the deployed revision
+  # in, in the order the AppSignal agent reads them.
+  @revision_variables ~w(
+    HEROKU_BUILD_COMMIT HEROKU_SLUG_COMMIT RENDER_GIT_COMMIT KAMAL_VERSION CONTAINER_VERSION
+  )
+
+  defp revision do
+    Enum.find_value(@revision_variables, &string(System.get_env(&1)))
+  end
+
   defp hostname do
     {:ok, hostname} = :inet.gethostname()
-    string(List.to_string(hostname))
+    string(System.get_env("DYNO")) || string(List.to_string(hostname))
+  end
+
+  defp platform do
+    cond do
+      string(System.get_env("DOKKU_ROOT")) -> "dokku"
+      string(System.get_env("DYNO")) -> "heroku"
+      true -> nil
+    end
   end
 
   # A version 4 UUID: random bits, with the version and variant fields set as

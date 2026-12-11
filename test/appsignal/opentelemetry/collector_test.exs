@@ -2,7 +2,10 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
      Appsignal.Dependencies.present?(:plug_cowboy) do
   defmodule Appsignal.OpenTelemetry.CollectorTest do
     use ExUnit.Case
-    import AppsignalTest.Utils, only: [capture_integration_log: 1, until: 1, until: 2]
+
+    import AppsignalTest.Utils,
+      only: [capture_integration_log: 1, setup_with_env: 1, until: 1, until: 2]
+
     alias Appsignal.OpenTelemetry
     alias AppsignalTest.HTTPServer
     import AppsignalTest.Collector
@@ -289,6 +292,68 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
 
       assert resource["appsignal.config.filter_request_payload"] ==
                {:array_value, [{:string_value, "password"}, {:string_value, "secr\uFFFDt"}]}
+    end
+
+    test "detects the platform, revision and host name on Heroku" do
+      setup_with_env(%{
+        "DYNO" => "web.1",
+        "HEROKU_BUILD_COMMIT" => "",
+        "HEROKU_SLUG_COMMIT" => "4b8a3c",
+        "RENDER_GIT_COMMIT" => "9d2e1f"
+      })
+
+      start(%{collector_endpoint: HTTPServer.url(""), push_api_key: "key"})
+      export_span("exported span")
+      stop_sdk()
+
+      resource = resource(exports())
+
+      assert resource["appsignal.config.platform"] == {:string_value, "heroku"}
+      assert resource["appsignal.config.revision"] == {:string_value, "4b8a3c"}
+      assert resource["host.name"] == {:string_value, "web.1"}
+    end
+
+    test "detects Dokku before Heroku" do
+      setup_with_env(%{"DOKKU_ROOT" => "/home/dokku", "DYNO" => "web.1"})
+
+      start(%{collector_endpoint: HTTPServer.url(""), push_api_key: "key"})
+      export_span("exported span")
+      stop_sdk()
+
+      assert resource(exports())["appsignal.config.platform"] == {:string_value, "dokku"}
+    end
+
+    test "detects the revision from each platform's environment variable" do
+      setup_with_env(%{"KAMAL_VERSION" => "kamal-7", "CONTAINER_VERSION" => "scalingo-3"})
+
+      start(%{collector_endpoint: HTTPServer.url(""), push_api_key: "key"})
+      export_span("exported span")
+      stop_sdk()
+
+      resource = resource(exports())
+
+      assert resource["appsignal.config.revision"] == {:string_value, "kamal-7"}
+      refute Map.has_key?(resource, "appsignal.config.platform")
+    end
+
+    test "sends the configured revision and host name over the detected ones" do
+      setup_with_env(%{"DYNO" => "web.1", "HEROKU_BUILD_COMMIT" => "4b8a3c"})
+
+      start(%{
+        collector_endpoint: HTTPServer.url(""),
+        push_api_key: "key",
+        revision: "03bd9e",
+        hostname: "app-1"
+      })
+
+      export_span("exported span")
+      stop_sdk()
+
+      resource = resource(exports())
+
+      assert resource["appsignal.config.revision"] == {:string_value, "03bd9e"}
+      assert resource["host.name"] == {:string_value, "app-1"}
+      assert resource["appsignal.config.platform"] == {:string_value, "heroku"}
     end
 
     test "sends the spans through the proxy in http_proxy" do
