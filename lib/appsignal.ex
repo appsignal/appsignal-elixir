@@ -98,6 +98,12 @@ defmodule Appsignal do
   @doc false
   @spec initialize() :: :ok
   def initialize do
+    _ = Appsignal.OpenTelemetry.start(configure())
+    :ok
+  end
+
+  @doc false
+  def configure do
     case Appsignal.Dependencies.conflicts() do
       :ok ->
         initialize_extension()
@@ -106,15 +112,15 @@ defmodule Appsignal do
         _ = Config.initialize()
         Config.deactivate()
         Appsignal.Dependencies.log_conflicts(conflicts)
+        %{}
     end
-
-    :ok
   end
 
   defp initialize_extension do
     case {Config.initialize(), Config.configured_as_active?()} do
       {_, false} ->
         Appsignal.IntegrationLogger.info("AppSignal disabled.")
+        %{}
 
       {:ok, true} ->
         Appsignal.IntegrationLogger.debug("AppSignal starting.")
@@ -127,7 +133,7 @@ defmodule Appsignal do
           log_nif_loading_error()
         end
 
-        Appsignal.OpenTelemetry.start()
+        Config.config()
 
       {{:error, :invalid_config}, true} ->
         Appsignal.IntegrationLogger.warn(
@@ -135,6 +141,8 @@ defmodule Appsignal do
             "AppSignal metrics disabled.",
           stderr: true
         )
+
+        %{}
     end
   end
 

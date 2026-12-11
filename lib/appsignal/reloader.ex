@@ -2,8 +2,6 @@ defmodule Appsignal.Reloader do
   @moduledoc false
   use GenServer
 
-  alias Appsignal.OpenTelemetry.{SDK, SDKWatcher}
-
   def start_link(_opts) do
     GenServer.start_link(__MODULE__, nil, name: __MODULE__)
   end
@@ -32,11 +30,7 @@ defmodule Appsignal.Reloader do
   @impl true
   def handle_cast(:reload, nil) do
     Appsignal.Nif.stop()
-    _ = Supervisor.terminate_child(Appsignal.Supervisor, SDKWatcher)
-    _ = Supervisor.terminate_child(Appsignal.Supervisor, SDK)
-    Appsignal.initialize()
-    _ = Supervisor.restart_child(Appsignal.Supervisor, SDK)
-    _ = Supervisor.restart_child(Appsignal.Supervisor, SDKWatcher)
+    _ = Appsignal.OpenTelemetry.restart(Appsignal.configure())
     {:noreply, nil}
   end
 end
