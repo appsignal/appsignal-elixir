@@ -473,11 +473,13 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       # processes twice.
       defp crash_opentelemetry do
         sdk = Process.whereis(:opentelemetry_sup)
+        ref = Process.monitor(sdk)
         detector = Process.whereis(:otel_resource_detector)
         Process.exit(detector, :kill)
-        until(fn -> assert Process.whereis(:otel_resource_detector) not in [nil, detector] end)
+        await_restart(sdk, :otel_resource_detector, detector)
         Process.exit(Process.whereis(:otel_resource_detector), :kill)
-        until(fn -> assert Process.whereis(:opentelemetry_sup) != sdk end)
+        assert_receive {:DOWN, ^ref, :process, ^sdk, _reason}, 5_000
+        sdk
       end
 
       test "starts OpenTelemetry again after it crashes", %{config: config} do
@@ -511,12 +513,8 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
               ref = Process.monitor(watcher)
 
               Enum.each(1..4, fn _ ->
-                if Process.whereis(:otel_resource_detector), do: crash_opentelemetry()
-
-                until(fn ->
-                  refute Process.whereis(:opentelemetry_sup) == nil and
-                           Process.alive?(sdk_supervisor)
-                end)
+                sdk = crash_opentelemetry()
+                await_restart(sdk_supervisor, :opentelemetry, sdk)
               end)
 
               assert_receive {:DOWN, ^ref, :process, ^watcher, :normal}, 5_000
