@@ -28,6 +28,10 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       start_supervised!(Appsignal.Test.Nif)
       start_supervised!(HTTPServer)
 
+      # The probes set gauges, which would reach the collector too.
+      :ok = :sys.suspend(Appsignal.Probes)
+      on_exit(fn -> :sys.resume(Appsignal.Probes) end)
+
       on_exit(fn -> OpenTelemetry.restart(%{}) end)
     end
 
@@ -760,7 +764,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
 
         assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
         assert [%{name: "held span"}] = spans(span_exports())
-        assert [{"held_counter", _data}] = metrics(metric_exports())
+        assert %{"held_counter" => _data} = Map.new(metrics(metric_exports()))
       end
 
       # A tracer fetched while OpenTelemetry is stopped stays a no-op tracer, so

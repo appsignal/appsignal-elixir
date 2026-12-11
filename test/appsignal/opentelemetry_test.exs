@@ -26,6 +26,7 @@ defmodule Appsignal.OpenTelemetryTest do
     test "uses the agent" do
       assert start(%{}) == {:agent, ""}
       assert OpenTelemetry.SDK.start_link() == :ignore
+      assert Appsignal.Metrics.backend() == Appsignal.Metrics.Extension
     end
 
     test "uses the agent with a blank endpoint" do
@@ -76,6 +77,12 @@ defmodule Appsignal.OpenTelemetryTest do
           assert Application.get_env(app, :ssl_options)[:cacertfile] ==
                    Appsignal.Config.ca_file_path()
         end
+      end
+
+      test "sends metrics through OpenTelemetry" do
+        start(%{collector_endpoint: @endpoint})
+
+        assert Appsignal.Metrics.backend() == Appsignal.Metrics.OpenTelemetry
       end
 
       test "uses the agent when OpenTelemetry was started before AppSignal" do

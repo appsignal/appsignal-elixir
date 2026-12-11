@@ -167,7 +167,7 @@ defmodule Appsignal do
   end
 
   def set_gauge(key, value, %{} = tags) when is_float(value) do
-    Appsignal.Metrics.Extension.set_gauge(key, value, tags)
+    Appsignal.Metrics.backend().set_gauge(key, value, tags)
   end
 
   @doc """
@@ -177,7 +177,7 @@ defmodule Appsignal do
   def increment_counter(key, count \\ 1, tags \\ %{})
 
   def increment_counter(key, count, %{} = tags) when is_number(count) do
-    Appsignal.Metrics.Extension.increment_counter(key, count + 0.0, tags)
+    Appsignal.Metrics.backend().increment_counter(key, count + 0.0, tags)
   end
 
   @doc """
@@ -193,7 +193,7 @@ defmodule Appsignal do
   end
 
   def add_distribution_value(key, value, %{} = tags) when is_float(value) do
-    Appsignal.Metrics.Extension.add_distribution_value(key, value, tags)
+    Appsignal.Metrics.backend().add_distribution_value(key, value, tags)
   end
 
   defdelegate instrument(fun), to: Appsignal.Instrumentation

@@ -168,6 +168,9 @@ defmodule Appsignal.Test.Nif do
   @doc "The metric calls received so far for the metric named `key`, as `metrics/0` returns them."
   def metrics(key), do: for({_function, ^key, _value, _tags} = call <- metrics(), do: call)
 
+  @doc "Forgets the metric calls received so far."
+  def clear_metrics, do: Agent.update(__MODULE__, &Map.delete(&1, :metrics))
+
   # The probes set gauges every few milliseconds, also while this double is
   # not running.
   defp record(function, key, value, tags) do
