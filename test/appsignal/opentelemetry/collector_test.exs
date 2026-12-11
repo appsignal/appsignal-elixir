@@ -10,7 +10,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
     @language_integration "elixir-#{Application.spec(:appsignal, :vsn)}"
 
     setup do
-      start_supervised!(Appsignal.FakeNif)
+      start_supervised!(Appsignal.Test.Nif)
       start_supervised!(HTTPServer)
 
       on_exit(fn -> OpenTelemetry.start(%{}) end)

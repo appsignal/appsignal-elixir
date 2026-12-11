@@ -5,7 +5,7 @@ defmodule Appsignal.Span do
 
   defstruct [:reference, :pid]
 
-  @nif Application.compile_env(:appsignal, :appsignal_tracer_nif, Appsignal.Nif)
+  @nif Application.compile_env(:appsignal, :appsignal_nif, Appsignal.Nif)
 
   @type t() :: %__MODULE__{
           reference: reference(),

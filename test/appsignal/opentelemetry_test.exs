@@ -6,7 +6,7 @@ defmodule Appsignal.OpenTelemetryTest do
   @endpoint "http://localhost:8099"
 
   setup do
-    start_supervised!(Appsignal.FakeNif)
+    start_supervised!(Appsignal.Test.Nif)
 
     on_exit(fn -> OpenTelemetry.start(%{}) end)
   end
@@ -36,7 +36,7 @@ defmodule Appsignal.OpenTelemetryTest do
 
   describe "without the extension" do
     test "uses the agent" do
-      Appsignal.FakeNif.update(Appsignal.FakeNif, :loaded?, false)
+      Appsignal.Test.Nif.update(Appsignal.Test.Nif, :loaded?, false)
 
       assert {:agent, log} = start(%{collector_endpoint: @endpoint})
 

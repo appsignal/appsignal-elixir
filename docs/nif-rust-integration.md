@@ -86,7 +86,7 @@ This allows tests to inject fake implementations that:
 
 ### Fake NIF Implementation
 
-See `test/support/appsignal/fake_nif.ex` for an example fake implementation that tracks calls and returns canned responses.
+See `test/support/appsignal/test_nif.ex` for an example fake implementation that tracks calls and returns canned responses.
 
 ## Error Handling
 
