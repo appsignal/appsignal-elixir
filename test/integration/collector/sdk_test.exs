@@ -60,7 +60,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
 
       metric_exports = metric_exports()
       assert resource(metric_exports) == resource(span_exports)
-      assert [{"runner_counter", counter}] = metrics(metric_exports)
+      assert %{"runner_counter" => counter} = Map.new(metrics(metric_exports))
       assert points(counter) == [{2, %{"tag" => "value"}}]
     end
 
