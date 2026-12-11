@@ -46,7 +46,8 @@ defmodule Appsignal.OpenTelemetry.SDK do
         start: {__MODULE__, :start_opentelemetry, []},
         type: :supervisor,
         shutdown: :infinity
-      }
+      },
+      Supervisor.child_spec({Task, &watch_providers/0}, id: :providers, restart: :permanent)
     ]
 
     Supervisor.init(children, strategy: :rest_for_one, max_restarts: 3, max_seconds: 60)
@@ -70,6 +71,34 @@ defmodule Appsignal.OpenTelemetry.SDK do
     end
   end
 
+  # OpenTelemetry adds its providers and span processors to supervisors after
+  # starting them, so it runs on without them once one of these processes
+  # restarts.
+  defp watch_providers do
+    watched =
+      for {name, process, sdk} <- [
+            {:otel_tracer_provider_global, "tracer provider", :opentelemetry_sup},
+            {:otel_span_processor_sup_global, "span processors", :opentelemetry_sup}
+          ],
+          pid = Process.whereis(name),
+          into: %{},
+          do: {Process.monitor(pid), {process, sdk}}
+
+    receive do
+      {:DOWN, ref, :process, _pid, reason} ->
+        {process, sdk} = Map.fetch!(watched, ref)
+
+        IntegrationLogger.warn(
+          "OpenTelemetry's #{process} stopped: #{inspect(reason)}. " <>
+            "AppSignal restarts OpenTelemetry."
+        )
+
+        stop_supervisor(sdk)
+    end
+
+    Process.sleep(:infinity)
+  end
+
   # The span processor sets up its exporter after it has started, which loads
   # the exporter's application through the application controller. Before OTP
   # 29 the controller answers no call while it stops an application, so a stop
@@ -78,6 +107,15 @@ defmodule Appsignal.OpenTelemetry.SDK do
   defp await_exporter do
     _ = :sys.get_state(:otel_batch_processor_global)
     :ok
+  catch
+    :exit, _reason -> :ok
+  end
+
+  defp stop_supervisor(name) do
+    case Process.whereis(name) do
+      nil -> :ok
+      pid -> Supervisor.stop(pid)
+    end
   catch
     :exit, _reason -> :ok
   end
