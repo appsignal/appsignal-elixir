@@ -1,7 +1,7 @@
 defmodule AppsignalTest.CollectorMode do
   @moduledoc """
   Runs a test with AppSignal sending its data to a collector through
-  OpenTelemetry, and reads back the metrics OpenTelemetry exported, from
+  OpenTelemetry, and reads back the metrics and log records it exported, from
   memory rather than over HTTP. Only works with the OpenTelemetry packages
   installed, through appsignal_opentelemetry.
   """
@@ -9,14 +9,14 @@ defmodule AppsignalTest.CollectorMode do
   import ExUnit.Assertions
   alias Appsignal.OpenTelemetry
 
-  @opentelemetry [:otel_otlp_metrics, :otel_resource]
+  @opentelemetry [:opentelemetry_exporter_logs_service_pb, :otel_otlp_metrics, :otel_resource]
   @compile {:no_warn_undefined, Enum.reject(@opentelemetry, &Code.ensure_loaded?/1)}
 
   @doc """
   Starts OpenTelemetry in AppSignal's supervisor as AppSignal starts it for a
-  collector, with exporters that send the spans and metrics to the test
-  process instead, where `metrics/0` reads them. AppSignal sends its data to
-  the agent again when the test ends.
+  collector, with exporters that send the spans, metrics and log records to
+  the test process instead, where `metrics/0` and `logs/0` read them.
+  AppSignal sends its data to the agent again when the test ends.
   """
   def start(config \\ %{}) do
     ExUnit.Callbacks.on_exit(fn -> OpenTelemetry.restart(%{}) end)
@@ -38,7 +38,8 @@ defmodule AppsignalTest.CollectorMode do
 
     exporters = [
       spans: {:otel_exporter_pid, self()},
-      metrics: {:otel_metric_exporter_pid, {:otel_metric, self()}}
+      metrics: {:otel_metric_exporter_pid, {:otel_metric, self()}},
+      logs: {__MODULE__.LogExporter, self()}
     ]
 
     AppsignalTest.Utils.capture_integration_log(fn ->
@@ -79,6 +80,43 @@ defmodule AppsignalTest.CollectorMode do
       {:otel_metric, metric} -> receive_metrics([metric | metrics])
     after
       0 -> Enum.reverse(metrics)
+    end
+  end
+
+  defmodule LogExporter do
+    @moduledoc "A logs exporter that sends the log records to a process."
+
+    def init(pid), do: {:ok, pid}
+
+    def export(pid, records) do
+      send(pid, {:otel_log_records, records})
+      :ok
+    end
+
+    def stop(_pid), do: :ok
+  end
+
+  @doc """
+  Exports the log lines held so far, and returns the records exported since
+  the last call, including when OpenTelemetry stopped, oldest first, as
+  `AppsignalTest.OTLP.logs/1` reads them from an OTLP export request.
+  """
+  def logs do
+    Appsignal.Logs.OpenTelemetry.flush()
+    request = %{resource_logs: [%{scope_logs: [%{log_records: receive_logs([])}]}]}
+
+    request
+    |> :opentelemetry_exporter_logs_service_pb.encode_msg(:export_logs_service_request)
+    |> :opentelemetry_exporter_logs_service_pb.decode_msg(:export_logs_service_request)
+    |> List.wrap()
+    |> AppsignalTest.OTLP.logs()
+  end
+
+  defp receive_logs(records) do
+    receive do
+      {:otel_log_records, batch} -> receive_logs(records ++ batch)
+    after
+      0 -> records
     end
   end
 

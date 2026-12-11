@@ -2,10 +2,10 @@ defmodule Appsignal.OpenTelemetry.Keeper do
   @moduledoc false
   use GenServer
 
-  alias Appsignal.{IntegrationLogger, OpenTelemetry}
+  alias Appsignal.{IntegrationLogger, Logs, OpenTelemetry}
 
   @timer Application.compile_env(:appsignal, :appsignal_keeper_timer, Process)
-  @branches [OpenTelemetry.SDK]
+  @branches [OpenTelemetry.SDK, Logs.OpenTelemetry.Supervisor]
   @max_delay 300_000
   @step_down_after 300
 
@@ -24,8 +24,9 @@ defmodule Appsignal.OpenTelemetry.Keeper do
         %{shutdown: shutdown} = Supervisor.child_spec(branch, [])
 
         IntegrationLogger.warn(
-          "OpenTelemetry did not stop within #{div(shutdown, 1_000)} seconds, so " <>
-            "AppSignal stopped it without sending the data it still held."
+          "#{branch.name()} did not stop within #{div(shutdown, 1_000)} seconds, " <>
+            "so AppSignal stopped it without sending the #{branch.data()} it " <>
+            "still held."
         )
 
       {:DOWN, ^ref, :process, _pid, _reason} ->
@@ -82,7 +83,7 @@ defmodule Appsignal.OpenTelemetry.Keeper do
         {:noreply, Map.put(state, branch, retry_later(branch, kept))}
 
       pid ->
-        IntegrationLogger.info("OpenTelemetry started again.")
+        IntegrationLogger.info("#{branch.name()} started again.")
         {:noreply, Map.put(state, branch, watch(branch, pid, kept))}
     end
   end
@@ -122,8 +123,9 @@ defmodule Appsignal.OpenTelemetry.Keeper do
     demonitor(kept.monitors)
 
     IntegrationLogger.error(
-      "OpenTelemetry stopped: #{inspect(reason)}. AppSignal drops the data it " <>
-        "sends to the collector until it starts again#{in_seconds(kept.delay)}.",
+      "#{branch.name()} stopped: #{inspect(reason)}. AppSignal drops the " <>
+        "#{branch.data()} it sends to the collector until it starts " <>
+        "again#{in_seconds(kept.delay)}.",
       stderr: true
     )
 
@@ -140,8 +142,8 @@ defmodule Appsignal.OpenTelemetry.Keeper do
       demonitor(branch_monitor)
 
       IntegrationLogger.warn(
-        "OpenTelemetry's #{process} stopped: #{inspect(reason)}. " <>
-          "AppSignal restarts OpenTelemetry#{in_seconds(kept.delay)}."
+        "#{branch.name()}'s #{process} stopped: #{inspect(reason)}. " <>
+          "AppSignal restarts #{branch.name()}#{in_seconds(kept.delay)}."
       )
 
       stop_branch(branch)
