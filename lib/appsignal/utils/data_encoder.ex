@@ -3,6 +3,12 @@ defmodule Appsignal.Utils.DataEncoder do
 
   alias Appsignal.Nif
 
+  defguard is_bigint(value)
+           when is_integer(value) and
+                  (value > 9_223_372_036_854_775_807 or value < -9_223_372_036_854_775_808)
+
+  def bigint_string(value) when is_bigint(value), do: "bigint:#{value}"
+
   def encode(%{__struct__: _} = data) do
     data |> Map.from_struct() |> encode
   end
@@ -54,9 +60,8 @@ defmodule Appsignal.Utils.DataEncoder do
     Nif.data_set_string(resource, key, value)
   end
 
-  def encode(resource, {key, value})
-      when is_integer(value) and value >= 9_223_372_036_854_775_808 do
-    Nif.data_set_string(resource, key, "bigint:#{value}")
+  def encode(resource, {key, value}) when is_bigint(value) do
+    Nif.data_set_string(resource, key, bigint_string(value))
   end
 
   def encode(resource, {key, value}) when is_integer(value) do
@@ -107,8 +112,8 @@ defmodule Appsignal.Utils.DataEncoder do
     Nif.data_set_string(resource, value)
   end
 
-  def encode(resource, value) when is_integer(value) and value >= 9_223_372_036_854_775_808 do
-    Nif.data_set_string(resource, "bigint:#{value}")
+  def encode(resource, value) when is_bigint(value) do
+    Nif.data_set_string(resource, bigint_string(value))
   end
 
   def encode(resource, value) when is_integer(value) do

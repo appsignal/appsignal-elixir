@@ -52,6 +52,16 @@ defmodule Appsignal.Utils.DataEncoderTest do
     assert {:ok, ~c"{\"foo\":\"bigint:9223372036854775809\"}"} == Nif.data_to_json(resource)
   end
 
+  test "encode a map with a negative integer value" do
+    resource = DataEncoder.encode(%{foo: -9_223_372_036_854_775_808})
+    assert {:ok, ~c"{\"foo\":-9223372036854775808}"} == Nif.data_to_json(resource)
+  end
+
+  test "encode a map with a negative integer too big for C-lang longs to fit" do
+    resource = DataEncoder.encode(%{foo: -9_223_372_036_854_775_809})
+    assert {:ok, ~c"{\"foo\":\"bigint:-9223372036854775809\"}"} == Nif.data_to_json(resource)
+  end
+
   test "encode a map with a float value" do
     resource = DataEncoder.encode(%{foo: 3.14159})
     assert {:ok, ~c"{\"foo\":3.14159}"} == Nif.data_to_json(resource)
@@ -148,6 +158,16 @@ defmodule Appsignal.Utils.DataEncoderTest do
     assert {:ok, ~c"[\"bigint:9223372036854775808\"]"} == Nif.data_to_json(resource)
     resource = DataEncoder.encode([9_223_372_036_854_775_809])
     assert {:ok, ~c"[\"bigint:9223372036854775809\"]"} == Nif.data_to_json(resource)
+  end
+
+  test "encode a list with a negative integer item" do
+    resource = DataEncoder.encode([-9_223_372_036_854_775_808])
+    assert {:ok, ~c"[-9223372036854775808]"} == Nif.data_to_json(resource)
+  end
+
+  test "encode a list with a negative integer item too big for C-lang longs to fit" do
+    resource = DataEncoder.encode([-9_223_372_036_854_775_809])
+    assert {:ok, ~c"[\"bigint:-9223372036854775809\"]"} == Nif.data_to_json(resource)
   end
 
   test "encode a list with an float item" do
