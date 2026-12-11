@@ -22,10 +22,19 @@ defmodule Appsignal.OpenTelemetry.SDK do
     }
   end
 
+  # AppSignal's supervisor stops when a child fails to start, so an SDK that
+  # fails to start is left stopped instead, for its keeper to start again.
   def start_link do
     case OpenTelemetry.mode() do
-      :collector -> Supervisor.start_link(__MODULE__, nil, name: __MODULE__)
+      :collector -> start_supervisor()
       :agent -> :ignore
+    end
+  end
+
+  defp start_supervisor do
+    case Supervisor.start_link(__MODULE__, nil, name: __MODULE__) do
+      {:ok, sdk} -> {:ok, sdk}
+      {:error, _reason} -> :ignore
     end
   end
 
@@ -57,7 +66,7 @@ defmodule Appsignal.OpenTelemetry.SDK do
           stderr: true
         )
 
-        :ignore
+        {:error, reason}
     end
   end
 

@@ -54,11 +54,13 @@ defmodule Appsignal do
     attach_phoenix()
 
     # The reloader stops last, after the SDK it restarts, and the
-    # OpenTelemetry SDK stops after the processes that end spans.
+    # OpenTelemetry SDK stops after the processes that end spans. The SDK's
+    # keeper stops before the SDK, so it only sees the SDK stop when it gives
+    # up.
     children = [
       Appsignal.Reloader,
       Appsignal.OpenTelemetry.SDK,
-      Appsignal.OpenTelemetry.SDKWatcher,
+      {Appsignal.OpenTelemetry.Keeper, Appsignal.OpenTelemetry.SDK},
       {Appsignal.Tracer, []},
       {Appsignal.Monitor, []},
       {Appsignal.Probes, []},

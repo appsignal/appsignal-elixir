@@ -13,6 +13,7 @@ if Mix.env() in [:bench, :test, :test_no_nif] do
   config :appsignal, appsignal_transmitter: Appsignal.FakeTransmitter
   config :appsignal, appsignal_checkin_scheduler: Appsignal.FakeScheduler
   config :appsignal, appsignal_checkin_debounce: Appsignal.FakeDebounce
+  config :appsignal, appsignal_keeper_timer: Appsignal.FakeTimer
   config :appsignal, inet: FakeInet
   config :appsignal, system: FakeSystem
   config :appsignal, io: FakeIO
