@@ -564,6 +564,11 @@ defmodule Appsignal.ConfigTest do
       assert %{env: :prod} = with_config(%{env: :prod}, &init_config/0)
     end
 
+    test "filter_attributes" do
+      assert %{filter_attributes: ~w(http.request.body user.email)} =
+               with_config(%{filter_attributes: ~w(http.request.body user.email)}, &init_config/0)
+    end
+
     test "filter_parameters" do
       assert %{filter_parameters: ~w(password secret)} =
                with_config(%{filter_parameters: ~w(password secret)}, &init_config/0)
@@ -894,6 +899,17 @@ defmodule Appsignal.ConfigTest do
                default_configuration()
                |> Map.merge(%{
                  filter_parameters: ~w(password secret)
+               })
+    end
+
+    test "filter_attributes" do
+      assert with_env(
+               %{"APPSIGNAL_FILTER_ATTRIBUTES" => "http.request.body,user.email"},
+               &init_config/0
+             ) ==
+               default_configuration()
+               |> Map.merge(%{
+                 filter_attributes: ~w(http.request.body user.email)
                })
     end
 
@@ -1559,6 +1575,7 @@ defmodule Appsignal.ConfigTest do
       endpoint: "https://push.appsignal.com",
       env: :dev,
       files_world_accessible: true,
+      filter_attributes: [],
       filter_parameters: [],
       filter_session_data: [],
       ignore_actions: [],

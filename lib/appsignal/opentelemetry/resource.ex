@@ -65,6 +65,7 @@ defmodule Appsignal.OpenTelemetry.Resource do
       {"host.name", string(config[:hostname]) || hostname() || "unknown"},
       {"service.instance.id", instance_id()},
       {"process.pid", String.to_integer(System.pid())},
+      {"appsignal.config.filter_attributes", list(config[:filter_attributes])},
       {"appsignal.config.filter_request_query_parameters", list(config[:filter_parameters])},
       {"appsignal.config.filter_request_payload", list(config[:filter_parameters])},
       {"appsignal.config.filter_function_parameters", list(config[:filter_parameters])},

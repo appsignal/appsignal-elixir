@@ -65,6 +65,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         otp_app: :appsignal_test_app,
         service_name: "web",
         hostname: "app-1",
+        filter_attributes: ["user.email"],
         filter_parameters: ["password", "secret"],
         filter_session_data: ["token"],
         ignore_actions: ["GET /health"],
@@ -98,6 +99,8 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
                "host.name" => {:string_value, "app-1"},
                "service.instance.id" => {:string_value, instance_id},
                "process.pid" => {:int_value, String.to_integer(System.pid())},
+               "appsignal.config.filter_attributes" =>
+                 {:array_value, [{:string_value, "user.email"}]},
                "appsignal.config.filter_request_query_parameters" =>
                  {:array_value, [{:string_value, "password"}, {:string_value, "secret"}]},
                "appsignal.config.filter_request_payload" =>
@@ -182,6 +185,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       start(%{
         collector_endpoint: HTTPServer.url(""),
         push_api_key: "key",
+        filter_attributes: [],
         filter_parameters: [],
         filter_session_data: [],
         ignore_actions: [],
@@ -196,6 +200,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
 
       resource = resource(exports())
 
+      assert resource["appsignal.config.filter_attributes"] == {:array_value, []}
       assert resource["appsignal.config.filter_request_query_parameters"] == {:array_value, []}
       assert resource["appsignal.config.filter_request_payload"] == {:array_value, []}
       assert resource["appsignal.config.filter_function_parameters"] == {:array_value, []}
