@@ -28,37 +28,32 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       start_supervised!(Appsignal.Test.Nif)
       start_supervised!(HTTPServer)
 
-      on_exit(fn -> OpenTelemetry.start(%{}) end)
+      on_exit(fn -> OpenTelemetry.restart(%{}) end)
     end
 
-    defp start(config) do
-      capture_integration_log(fn -> send(self(), {:mode, OpenTelemetry.start(config)}) end)
+    defp start(config, exporters \\ []) do
+      capture_integration_log(fn ->
+        send(self(), {:mode, OpenTelemetry.restart(config, exporters)})
+      end)
+
       assert_received {:mode, :collector}
-      start_supervised!(OpenTelemetry.SDK)
     end
 
-    defp stop_sdk, do: :ok = stop_supervised(OpenTelemetry.SDK)
+    defp stop_sdk, do: :agent = OpenTelemetry.restart(%{})
+
+    defp sdk_children do
+      children = Supervisor.which_children(Appsignal.Supervisor)
+
+      for id <- [OpenTelemetry.SDK, {OpenTelemetry.Keeper, OpenTelemetry.SDK}] do
+        {^id, child, _type, _modules} = List.keyfind(children, id, 0)
+        child
+      end
+    end
 
     defp export_span(name) do
       tracer = :opentelemetry.get_tracer(:appsignal_test)
       span_ctx = :otel_tracer.start_span(tracer, name, %{})
       :otel_span.end_span(span_ctx)
-    end
-
-    # Starts the SDK with an exporter that sends the spans to the test
-    # process.
-    defp start_with_span_exporter do
-      capture_integration_log(fn ->
-        send(self(), {:mode, OpenTelemetry.start(%{collector_endpoint: HTTPServer.url("")})})
-      end)
-
-      assert_received {:mode, :collector}
-
-      Application.put_env(:opentelemetry, :processors, [
-        {:otel_batch_processor, %{exporter: {:otel_exporter_pid, self()}}}
-      ])
-
-      start_supervised!(OpenTelemetry.SDK)
     end
 
     defp lose_provider(supervisor, provider) do
@@ -263,7 +258,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
     # A tracer fetched while OpenTelemetry restarts stays a no-op tracer, so
     # this one is fetched before.
     test "sends spans again after the tracer provider crashes too often" do
-      start_with_span_exporter()
+      start(%{collector_endpoint: HTTPServer.url("")}, spans: {:otel_exporter_pid, self()})
       tracer = :opentelemetry.get_tracer(:appsignal_test)
       sdk = Process.whereis(:opentelemetry_sup)
 
@@ -276,7 +271,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
     end
 
     test "sends spans again after the tracer provider crashes once" do
-      start_with_span_exporter()
+      start(%{collector_endpoint: HTTPServer.url("")}, spans: {:otel_exporter_pid, self()})
       tracer = :opentelemetry.get_tracer(:appsignal_test)
       sdk = Process.whereis(:opentelemetry_sup)
 
@@ -297,7 +292,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
     end
 
     test "sends spans again after the span processor crashes too often" do
-      start_with_span_exporter()
+      start(%{collector_endpoint: HTTPServer.url("")}, spans: {:otel_exporter_pid, self()})
       tracer = :opentelemetry.get_tracer(:appsignal_test)
       sdk = Process.whereis(:opentelemetry_sup)
       processors = Process.whereis(:otel_span_processor_sup_global)
@@ -318,6 +313,18 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       assert log =~
                "[WARNING] OpenTelemetry's span processors stopped: :shutdown. " <>
                  "AppSignal restarts OpenTelemetry."
+    end
+
+    test "runs OpenTelemetry in AppSignal's supervisor, and stops it without a give-up" do
+      start(%{collector_endpoint: HTTPServer.url("")})
+      assert [sdk, keeper] = sdk_children()
+      assert is_pid(sdk) and is_pid(keeper)
+
+      log = capture_integration_log(&stop_sdk/0)
+
+      refute log =~ "OpenTelemetry stopped"
+      refute log =~ "AppSignal restarts OpenTelemetry"
+      assert sdk_children() == [:undefined, :undefined]
     end
 
     test "leaves out options that are not set or empty, but sends a revision and header lists" do
@@ -498,18 +505,72 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
     end
 
     test "starts OpenTelemetry once it has set up its exporter" do
-      capture_integration_log(fn ->
-        send(self(), {:mode, OpenTelemetry.start(%{collector_endpoint: HTTPServer.url("")})})
-      end)
-
-      assert_received {:mode, :collector}
-
-      Application.put_env(:opentelemetry, :processors, [
-        {:otel_batch_processor, %{exporter: {SlowExporter, self()}}}
-      ])
-
-      start_supervised!(OpenTelemetry.SDK)
+      start(%{collector_endpoint: HTTPServer.url("")}, spans: {SlowExporter, self()})
       assert_received :exporter_initialized
+    end
+
+    describe "when AppSignal reloads its configuration" do
+      setup do
+        config = Application.get_env(:appsignal, :config)
+
+        on_exit(fn ->
+          Application.put_env(:appsignal, :config, config)
+          _ = Application.stop(:appsignal)
+          {:ok, _} = Application.ensure_all_started(:appsignal)
+        end)
+
+        [config: config]
+      end
+
+      defp reload(config) do
+        Application.put_env(:appsignal, :config, config)
+        :ok = Appsignal.config_change([], [], [])
+      end
+
+      test "chooses the mode once and restarts OpenTelemetry in it", %{config: config} do
+        assert OpenTelemetry.mode() == :agent
+        assert sdk_children() == [:undefined, :undefined]
+
+        collector_config =
+          Map.merge(config, %{collector_endpoint: HTTPServer.url(""), log_level: "debug"})
+
+        log =
+          capture_integration_log(fn ->
+            reload(collector_config)
+
+            until(
+              fn ->
+                assert OpenTelemetry.mode() == :collector
+                assert [sdk, keeper] = sdk_children()
+                assert is_pid(sdk) and is_pid(keeper)
+              end,
+              5_000
+            )
+          end)
+
+        assert length(String.split(log, "sending its data to the collector at")) == 2
+
+        reload(config)
+
+        until(
+          fn ->
+            assert OpenTelemetry.mode() == :agent
+            assert sdk_children() == [:undefined, :undefined]
+          end,
+          5_000
+        )
+
+        reload(collector_config)
+
+        until(
+          fn ->
+            assert OpenTelemetry.mode() == :collector
+            assert [sdk, keeper] = sdk_children()
+            assert is_pid(sdk) and is_pid(keeper)
+          end,
+          5_000
+        )
+      end
     end
 
     describe "when AppSignal stops while the VM keeps running" do
