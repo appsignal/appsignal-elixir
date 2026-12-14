@@ -434,6 +434,16 @@ defmodule Appsignal.ConfigTest do
       assert with_config(%{request_headers: []}, &Config.request_headers/0) == []
     end
 
+    test "lowercases the configured header names" do
+      assert with_config(%{request_headers: ["Accept-Language"]}, &Config.request_headers/0) ==
+               ["accept-language"]
+    end
+
+    test "replaces underscores with dashes in the configured header names" do
+      assert with_config(%{request_headers: ["accept_language"]}, &Config.request_headers/0) ==
+               ["accept-language"]
+    end
+
     test "without an appsignal config" do
       assert without_config(&Config.request_headers/0) ==
                default_configuration()[:request_headers]
