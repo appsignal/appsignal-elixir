@@ -34,7 +34,7 @@ defmodule AppsignalTest.Chaos.Report do
     results =
       for result <- results(dir), do: Map.put(result, "log_secrets", secrets?(dir, result))
 
-    File.write!(path, render(results, trees(dir), agent(dir)))
+    File.write!(path, render(results, trees(dir), agent(dir), properties(dir)))
   end
 
   @doc "The results in `dir`, the last run of each case on each OTP version."
@@ -65,6 +65,30 @@ defmodule AppsignalTest.Chaos.Report do
     |> Enum.map(fn path ->
       otp = path |> Path.basename(".json") |> String.replace_prefix("tree-otp", "")
       {otp, path |> File.read!() |> Jason.decode!()}
+    end)
+  end
+
+  defp properties(dir) do
+    dir
+    |> Path.join("properties-summary-otp*.json")
+    |> Path.wildcard()
+    |> Enum.sort()
+    |> Enum.map(fn path ->
+      otp = path |> Path.basename(".json") |> String.replace_prefix("properties-summary-otp", "")
+      summary = path |> File.read!() |> Jason.decode!()
+      failures = Path.join(dir, "properties-otp#{otp}.jsonl")
+
+      shrunk =
+        if File.exists?(failures) do
+          failures
+          |> File.read!()
+          |> String.split("\n", trim: true)
+          |> Enum.map(&Jason.decode!/1)
+          |> Enum.filter(&(&1["started"] == summary["started"]))
+          |> List.last()
+        end
+
+      {otp, summary, shrunk}
     end)
   end
 
@@ -303,7 +327,7 @@ defmodule AppsignalTest.Chaos.Report do
   defp agent_mode(_result), do: nil
 
   @doc "The Markdown report for `results`."
-  def render(results, trees, agent \\ []) do
+  def render(results, trees, agent \\ [], properties \\ []) do
     results = Enum.sort_by(results, &{group_order(group(&1)), &1["id"], &1["otp"]})
 
     [
@@ -315,6 +339,7 @@ defmodule AppsignalTest.Chaos.Report do
       sweep_section(results),
       scenario_section(results),
       cost_section(results),
+      properties_section(properties),
       observations_section(results),
       errors_section(results)
     ]
@@ -683,6 +708,49 @@ defmodule AppsignalTest.Chaos.Report do
       "#{later["garbage_collections"] - before["garbage_collections"]}"
     ]
   end
+
+  defp properties_section([]), do: ""
+
+  defp properties_section(properties) do
+    rows =
+      for {otp, summary, shrunk} <- properties do
+        outcome =
+          if summary["passed"] do
+            "every sequence kept the promises"
+          else
+            steps = Enum.map_join(shrunk["steps"] || [], ", ", &step/1)
+            "failed; shrunk to #{steps}: #{Enum.join(shrunk["violations"] || [], "; ")}"
+          end
+
+        [otp, "#{summary["runs"]}", cell(outcome)]
+      end
+
+    """
+    ## Property-based chaos
+
+    test/chaos/properties_test.exs generates sequences of one to six steps (kill or suspend a
+    process of the OpenTelemetry branch, suspend the keeper or the SDK supervisor, break the
+    collector, reload, wait) and checks after each that the VM and `Appsignal.Supervisor` live on,
+    data reaches the collector within 15 s, `Application.stop(:appsignal)` returns within 10 s,
+    OpenTelemetry started at most twice per fault plus two, and the VM holds no more processes, ETS
+    tables, atoms or `:persistent_term` keys than before, beyond the httpc profile each restart
+    leaves (see the cases above). Keeper waits are 100 times shorter than in production.
+
+    #{table(["OTP", "Sequences", "Outcome"], rows)}
+    """
+    |> String.trim_trailing()
+  end
+
+  defp step(%{"kind" => "kill", "path" => path}), do: "kill `#{List.last(path)}`"
+
+  defp step(%{"kind" => "suspend", "path" => path, "duration_ms" => ms}),
+    do: "suspend `#{List.last(path)}` #{seconds(ms)}"
+
+  defp step(%{"kind" => "collector", "mode" => mode, "duration_ms" => ms}),
+    do: "collector #{mode} #{seconds(ms)}"
+
+  defp step(%{"kind" => "idle", "duration_ms" => ms}), do: "wait #{seconds(ms)}"
+  defp step(%{"kind" => kind}), do: kind
 
   defp observations_section(results) do
     crashes =

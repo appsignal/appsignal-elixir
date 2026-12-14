@@ -7,7 +7,8 @@
 #     MIX_EXS=test/app/mix.exs _APPSIGNAL_TEST_DEPS=phoenix mix test
 #
 # With _APPSIGNAL_CHAOS=true, as script/chaos sets it, it runs the chaos tests
-# in test/chaos instead, in a build of their own for each OTP version.
+# in test/chaos instead, with StreamData, in a build of their own for each OTP
+# version.
 defmodule AppsignalTest.App.MixProject do
   use Mix.Project
 
@@ -34,7 +35,9 @@ defmodule AppsignalTest.App.MixProject do
       # appsignal_opentelemetry also depends on appsignal, without `env: :test`,
       # so this declaration overrides that one, to build appsignal once, for the
       # tests.
-      deps: [{:appsignal, path: ".", env: :test, override: true} | dependency_set(set)],
+      deps:
+        [{:appsignal, path: ".", env: :test, override: true} | dependency_set(set)] ++
+          chaos_deps(chaos?),
       lockfile: "deps/app/#{deps}/mix.lock",
       deps_path: "deps/app/#{deps}",
       build_path: "_build/app/#{build}"
@@ -42,6 +45,9 @@ defmodule AppsignalTest.App.MixProject do
   end
 
   def application, do: [extra_applications: [:logger]]
+
+  defp chaos_deps(true), do: [{:stream_data, "~> 1.1"}]
+  defp chaos_deps(false), do: []
 
   defp test_paths(true), do: ["test/chaos"]
   defp test_paths(false), do: ["test/appsignal", "test/mix", "test/integration"]
