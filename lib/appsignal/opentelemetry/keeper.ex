@@ -6,9 +6,8 @@ defmodule Appsignal.OpenTelemetry.Keeper do
 
   @timer Application.compile_env(:appsignal, :appsignal_keeper_timer, Process)
   @branches [OpenTelemetry.SDK]
-  @first_delay 1_000
   @max_delay 300_000
-  @stable_after 300_000
+  @step_down_after 300
 
   @doc false
   def branches, do: @branches
@@ -22,7 +21,7 @@ defmodule Appsignal.OpenTelemetry.Keeper do
 
   @impl true
   def init(branches) do
-    {:ok, Map.new(branches, &{&1, keep(&1, %{delay: @first_delay, monitors: %{}, ref: nil})})}
+    {:ok, Map.new(branches, &{&1, keep(&1, %{delay: 0, monitors: %{}, ref: nil})})}
   end
 
   @impl true
@@ -52,16 +51,19 @@ defmodule Appsignal.OpenTelemetry.Keeper do
 
       pid ->
         IntegrationLogger.info("OpenTelemetry started again.")
-        kept = watch(branch, pid, kept)
-        _ = @timer.send_after(self(), {:stable, branch, kept.ref}, @stable_after)
-        {:noreply, Map.put(state, branch, kept)}
+        {:noreply, Map.put(state, branch, watch(branch, pid, kept))}
     end
   end
 
-  def handle_info({:stable, branch, ref}, state) do
+  def handle_info({:step_down, branch, ref}, state) do
     case Map.fetch!(state, branch) do
-      %{ref: ^ref} = kept -> {:noreply, Map.put(state, branch, %{kept | delay: @first_delay})}
-      _kept -> {:noreply, state}
+      %{ref: ^ref} = kept ->
+        delay = div(kept.delay, 2_000) * 1_000
+        step_down_later(branch, ref, delay)
+        {:noreply, Map.put(state, branch, %{kept | delay: delay})}
+
+      _kept ->
+        {:noreply, state}
     end
   end
 
@@ -80,6 +82,7 @@ defmodule Appsignal.OpenTelemetry.Keeper do
           into: %{ref => :branch},
           do: {Process.monitor(name), process}
 
+    step_down_later(branch, ref, kept.delay)
     %{kept | monitors: monitors, ref: ref}
   end
 
@@ -88,7 +91,7 @@ defmodule Appsignal.OpenTelemetry.Keeper do
 
     IntegrationLogger.error(
       "OpenTelemetry stopped: #{inspect(reason)}. AppSignal drops the data it " <>
-        "sends to the collector until it starts again, in #{seconds(kept.delay)}.",
+        "sends to the collector until it starts again#{in_seconds(kept.delay)}.",
       stderr: true
     )
 
@@ -106,7 +109,7 @@ defmodule Appsignal.OpenTelemetry.Keeper do
 
       IntegrationLogger.warn(
         "OpenTelemetry's #{process} stopped: #{inspect(reason)}. " <>
-          "AppSignal restarts OpenTelemetry in #{seconds(kept.delay)}."
+          "AppSignal restarts OpenTelemetry#{in_seconds(kept.delay)}."
       )
 
       _ = Supervisor.terminate_child(Appsignal.Supervisor, branch)
@@ -122,9 +125,18 @@ defmodule Appsignal.OpenTelemetry.Keeper do
 
   defp retry_later(branch, kept) do
     _ = @timer.send_after(self(), {:retry, branch}, kept.delay)
-    %{kept | delay: min(kept.delay * 2, @max_delay), monitors: %{}, ref: nil}
+    delay = kept.delay |> Kernel.*(2) |> max(1_000) |> min(@max_delay)
+    %{kept | delay: delay, monitors: %{}, ref: nil}
   end
 
-  defp seconds(1_000), do: "1 second"
-  defp seconds(delay), do: "#{div(delay, 1_000)} seconds"
+  defp step_down_later(_branch, _ref, 0), do: :ok
+
+  defp step_down_later(branch, ref, delay) do
+    _ = @timer.send_after(self(), {:step_down, branch, ref}, delay * @step_down_after)
+    :ok
+  end
+
+  defp in_seconds(0), do: ""
+  defp in_seconds(1_000), do: " in 1 second"
+  defp in_seconds(delay), do: " in #{div(delay, 1_000)} seconds"
 end

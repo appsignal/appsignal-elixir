@@ -579,7 +579,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       defp count(log, line), do: length(String.split(log, line)) - 1
 
       @stopped "[appsignal][ERROR] OpenTelemetry stopped: :shutdown. AppSignal drops the data " <>
-                 "it sends to the collector until it starts again, in"
+                 "it sends to the collector until it starts again"
       @started_again "[INFO] OpenTelemetry started again."
       @failed_to_start "[appsignal][ERROR] OpenTelemetry failed to start:"
 
@@ -591,11 +591,11 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
           capture_integration_log(fn ->
             ExUnit.CaptureLog.capture_log(fn ->
               crash_opentelemetry()
-              until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [1_000] end, 5_000)
+              until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [0] end, 5_000)
             end)
           end)
 
-        assert count(log, @stopped <> " 1 second.") == 1
+        assert count(log, @stopped <> ".") == 1
         refute log =~ "AppSignal restarts OpenTelemetry"
         assert sdk_supervisor() == :undefined
         assert OpenTelemetry.mode() == :collector
@@ -604,7 +604,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         log =
           capture_integration_log(fn ->
             Appsignal.FakeTimer.fire(:retry)
-            until(fn -> assert Appsignal.FakeTimer.delays(:stable) == [300_000] end, 5_000)
+            until(fn -> assert Appsignal.FakeTimer.delays(:step_down) == [300_000] end, 5_000)
           end)
 
         assert is_pid(opentelemetry())
@@ -626,7 +626,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
           capture_integration_log(fn ->
             ExUnit.CaptureLog.capture_log(fn ->
               Process.exit(Process.whereis(:otel_tracer_provider_global), :kill)
-              until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [1_000] end)
+              until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [0] end)
               assert sdk_supervisor() == :undefined
 
               Appsignal.FakeTimer.fire(:retry)
@@ -636,7 +636,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
 
         assert log =~
                  "[WARNING] OpenTelemetry's tracer provider stopped: :killed. " <>
-                   "AppSignal restarts OpenTelemetry in 1 second."
+                   "AppSignal restarts OpenTelemetry."
 
         refute log =~ "OpenTelemetry stopped"
 
@@ -677,7 +677,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
               )
 
               :sys.resume(keeper)
-              until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [1_000] end)
+              until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [0] end)
               Appsignal.FakeTimer.fire(:retry)
               until(fn -> assert opentelemetry() not in [:undefined, sdk] end, 5_000)
             end)
@@ -685,7 +685,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
 
         assert log =~
                  "[WARNING] OpenTelemetry's tracer provider stopped: :killed. " <>
-                   "AppSignal restarts OpenTelemetry in 1 second."
+                   "AppSignal restarts OpenTelemetry."
 
         :otel_span.end_span(:otel_tracer.start_span(tracer, "span after the crashes", %{}))
         assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
@@ -710,7 +710,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
               end)
 
               Process.exit(Process.whereis(:otel_batch_processor_global), :kill)
-              until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [1_000] end)
+              until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [0] end)
               Appsignal.FakeTimer.fire(:retry)
               until(fn -> assert opentelemetry() not in [:undefined, sdk] end, 5_000)
             end)
@@ -718,7 +718,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
 
         assert log =~
                  "[WARNING] OpenTelemetry's span processors stopped: :shutdown. " <>
-                   "AppSignal restarts OpenTelemetry in 1 second."
+                   "AppSignal restarts OpenTelemetry."
 
         :otel_span.end_span(:otel_tracer.start_span(tracer, "span after the crashes", %{}))
         assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
@@ -759,14 +759,14 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         assert OpenTelemetry.mode() == :collector
         assert List.keymember?(Application.started_applications(), :appsignal, 0)
         assert Process.whereis(:otel_resource_detector) == nil
-        assert Appsignal.FakeTimer.delays(:retry) == [1_000]
+        assert Appsignal.FakeTimer.delays(:retry) == [0]
 
         Agent.stop(blocker)
 
         log =
           capture_integration_log(fn ->
             Appsignal.FakeTimer.fire(:retry)
-            until(fn -> assert Appsignal.FakeTimer.delays(:stable) == [300_000] end, 5_000)
+            until(fn -> assert Appsignal.FakeTimer.delays(:step_down) == [300_000] end, 5_000)
           end)
 
         assert is_pid(opentelemetry())
@@ -785,18 +785,20 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         until(fn -> assert length(Appsignal.FakeTimer.delays(:retry)) == retries + 1 end, 5_000)
       end
 
-      test "waits twice as long after each failure, up to five minutes", %{config: config} do
+      test "retries at once, then waits twice as long after each failure, up to five minutes",
+           %{config: config} do
         blocker = block_opentelemetry()
 
         log =
           capture_integration_log(fn ->
             restart_appsignal(config)
-            Enum.each(1..10, fn _ -> retry_and_fail() end)
+            Enum.each(1..11, fn _ -> retry_and_fail() end)
           end)
 
         Agent.stop(blocker)
 
         assert Appsignal.FakeTimer.delays(:retry) == [
+                 0,
                  1_000,
                  2_000,
                  4_000,
@@ -810,10 +812,10 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
                  300_000
                ]
 
-        assert count(log, @failed_to_start) == 11
+        assert count(log, @failed_to_start) == 12
       end
 
-      test "waits a second again once OpenTelemetry has run for five minutes", %{
+      test "halves the wait each time OpenTelemetry has run for 300 times as long", %{
         config: config
       } do
         blocker = block_opentelemetry()
@@ -824,25 +826,49 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
             retry_and_fail()
             Agent.stop(blocker)
             Appsignal.FakeTimer.fire(:retry)
-            until(fn -> assert Appsignal.FakeTimer.delays(:stable) == [300_000] end, 5_000)
+            until(fn -> assert Appsignal.FakeTimer.delays(:step_down) == [600_000] end, 5_000)
+
+            Appsignal.FakeTimer.fire(:step_down)
+            until(fn -> assert length(Appsignal.FakeTimer.delays(:step_down)) == 2 end)
+            Appsignal.FakeTimer.fire(:step_down)
+            give_up()
+            until(fn -> assert length(Appsignal.FakeTimer.delays(:retry)) == 3 end)
+          end)
+
+        assert Appsignal.FakeTimer.delays(:step_down) == [600_000, 300_000]
+        assert Appsignal.FakeTimer.delays(:retry) == [0, 1_000, 0]
+        assert count(log, @stopped <> ".") == 1
+      end
+
+      test "keeps the wait when OpenTelemetry stops before it has run for 300 times as long",
+           %{config: config} do
+        blocker = block_opentelemetry()
+
+        log =
+          capture_integration_log(fn ->
+            restart_appsignal(config)
+            retry_and_fail()
+            Agent.stop(blocker)
+            Appsignal.FakeTimer.fire(:retry)
+            until(fn -> assert Appsignal.FakeTimer.delays(:step_down) == [600_000] end, 5_000)
 
             give_up()
             until(fn -> assert length(Appsignal.FakeTimer.delays(:retry)) == 3 end)
+            Appsignal.FakeTimer.fire(:step_down)
             Appsignal.FakeTimer.fire(:retry)
-            until(fn -> assert length(Appsignal.FakeTimer.delays(:stable)) == 2 end, 5_000)
+            until(fn -> assert length(Appsignal.FakeTimer.delays(:step_down)) == 2 end, 5_000)
 
-            Appsignal.FakeTimer.fire(:stable)
             give_up()
             until(fn -> assert length(Appsignal.FakeTimer.delays(:retry)) == 4 end)
           end)
 
-        assert Appsignal.FakeTimer.delays(:retry) == [1_000, 2_000, 4_000, 1_000]
-        assert count(log, @stopped <> " 4 seconds.") == 1
-        assert count(log, @stopped <> " 1 second.") == 1
-        assert count(log, @started_again) == 2
+        assert Appsignal.FakeTimer.delays(:step_down) == [600_000, 1_200_000]
+        assert Appsignal.FakeTimer.delays(:retry) == [0, 1_000, 2_000, 4_000]
+        assert count(log, @stopped <> " in 2 seconds.") == 1
+        assert count(log, @stopped <> " in 4 seconds.") == 1
       end
 
-      test "waits a second again after a reload", %{config: config} do
+      test "retries at once again after a reload", %{config: config} do
         blocker = block_opentelemetry()
 
         capture_integration_log(fn ->
@@ -855,7 +881,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
 
         Agent.stop(blocker)
 
-        assert Appsignal.FakeTimer.delays(:retry) == [1_000, 2_000, 4_000, 1_000]
+        assert Appsignal.FakeTimer.delays(:retry) == [0, 1_000, 2_000, 0]
       end
 
       defmodule Pause do
@@ -894,7 +920,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         log =
           capture_integration_log(fn ->
             give_up()
-            until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [1_000] end)
+            until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [0] end)
 
             controller = Process.whereis(:application_controller)
             :erlang.trace(controller, true, [:receive])
