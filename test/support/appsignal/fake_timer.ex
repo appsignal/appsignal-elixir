@@ -2,6 +2,10 @@ defmodule Appsignal.FakeTimer do
   @moduledoc """
   Records the timers `Appsignal.OpenTelemetry.Keeper` sets instead of setting
   them, so that a test fires them.
+
+  With `:keeper_timer_scale` set in the `:appsignal` application environment,
+  it sets real timers instead, for that many times shorter delays, so that the
+  chaos tests in test/chaos see the keeper retry within seconds.
   """
   use Agent
 
@@ -10,8 +14,14 @@ defmodule Appsignal.FakeTimer do
   end
 
   def send_after(pid, message, delay) do
-    Agent.update(__MODULE__, &[{pid, message, delay} | &1])
-    make_ref()
+    case Application.get_env(:appsignal, :keeper_timer_scale) do
+      nil ->
+        Agent.update(__MODULE__, &[{pid, message, delay} | &1])
+        make_ref()
+
+      scale ->
+        Process.send_after(pid, message, div(delay, scale))
+    end
   end
 
   @doc "The delays of the timers set with `tag`, oldest first, fired or not."
