@@ -7,7 +7,8 @@ defmodule AppsignalReleaseApp do
 
   use Application
 
-  @compile {:no_warn_undefined, [:opentelemetry, :otel_span, :otel_tracer]}
+  @opentelemetry [:opentelemetry, :otel_span, :otel_tracer]
+  @compile {:no_warn_undefined, Enum.reject(@opentelemetry, &Code.ensure_loaded?/1)}
 
   @impl true
   def start(_type, _args) do
