@@ -8,7 +8,7 @@ defmodule Appsignal.OpenTelemetryTest do
   setup do
     start_supervised!(Appsignal.Test.Nif)
 
-    on_exit(fn -> OpenTelemetry.start(%{}) end)
+    on_exit(fn -> OpenTelemetry.restart(%{}) end)
   end
 
   defp start(config) do
@@ -57,8 +57,11 @@ defmodule Appsignal.OpenTelemetryTest do
       end
 
       test "starts OpenTelemetry and uses the collector" do
-        assert {:collector, _log} = start(%{collector_endpoint: @endpoint})
-        start_supervised!(OpenTelemetry.SDK)
+        capture_integration_log(fn ->
+          send(self(), {:mode, OpenTelemetry.restart(%{collector_endpoint: @endpoint})})
+        end)
+
+        assert_received {:mode, :collector}
 
         assert is_pid(Process.whereis(:opentelemetry_sup))
         refute started?(:opentelemetry)
