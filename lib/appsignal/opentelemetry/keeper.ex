@@ -5,71 +5,138 @@ defmodule Appsignal.OpenTelemetry.Keeper do
   alias Appsignal.{IntegrationLogger, OpenTelemetry}
 
   @timer Application.compile_env(:appsignal, :appsignal_keeper_timer, Process)
-  @first_delay 1_000
+  @branches [OpenTelemetry.SDK]
   @max_delay 300_000
-  @stable_after 300_000
+  @step_down_after 300
 
-  def child_spec(branch) do
-    %{id: {__MODULE__, branch}, start: {__MODULE__, :start_link, [branch]}}
-  end
+  @doc false
+  def branches, do: @branches
 
-  def start_link(branch) do
+  def start_link(_opts) do
     case OpenTelemetry.mode() do
-      :collector -> GenServer.start_link(__MODULE__, branch)
+      :collector -> GenServer.start_link(__MODULE__, @branches)
       :agent -> :ignore
     end
   end
 
   @impl true
-  def init(branch) do
-    state = %{branch: branch, delay: @first_delay, ref: nil}
-
-    case Process.whereis(branch) do
-      nil -> {:ok, retry_later(state)}
-      pid -> {:ok, %{state | ref: Process.monitor(pid)}}
-    end
+  def init(branches) do
+    {:ok, Map.new(branches, &{&1, keep(&1, %{delay: 0, monitors: %{}, ref: nil})})}
   end
 
   @impl true
-  def handle_info({:DOWN, ref, :process, _pid, reason}, %{ref: ref} = state) do
-    IntegrationLogger.error(
-      "OpenTelemetry stopped: #{inspect(reason)}. AppSignal drops the data it " <>
-        "sends to the collector until it starts again, in #{seconds(state.delay)}.",
-      stderr: true
-    )
+  def handle_info({:DOWN, ref, :process, _pid, reason}, state) do
+    case Enum.find(state, fn {_branch, kept} -> Map.has_key?(kept.monitors, ref) end) do
+      nil ->
+        {:noreply, state}
 
-    {:noreply, retry_later(state)}
+      {branch, kept} ->
+        {process, monitors} = Map.pop(kept.monitors, ref)
+
+        {:noreply,
+         Map.put(state, branch, down(branch, process, reason, %{kept | monitors: monitors}))}
+    end
   end
 
   # Starting OpenTelemetry calls the application controller, which before OTP
   # 29 answers no call while it stops AppSignal. AppSignal's supervisor answers
   # no call while it stops either, so a retry due then starts nothing.
-  def handle_info(:retry, state) do
-    _ = Supervisor.restart_child(Appsignal.Supervisor, state.branch)
+  def handle_info({:retry, branch}, state) do
+    _ = Supervisor.restart_child(Appsignal.Supervisor, branch)
+    kept = Map.fetch!(state, branch)
 
-    case Process.whereis(state.branch) do
+    case Process.whereis(branch) do
       nil ->
-        {:noreply, retry_later(state)}
+        {:noreply, Map.put(state, branch, retry_later(branch, kept))}
 
       pid ->
         IntegrationLogger.info("OpenTelemetry started again.")
-        ref = Process.monitor(pid)
-        @timer.send_after(self(), {:stable, ref}, @stable_after)
-        {:noreply, %{state | ref: ref}}
+        {:noreply, Map.put(state, branch, watch(branch, pid, kept))}
     end
   end
 
-  def handle_info({:stable, ref}, %{ref: ref} = state) do
-    {:noreply, %{state | delay: @first_delay}}
+  def handle_info({:step_down, branch, ref}, state) do
+    case Map.fetch!(state, branch) do
+      %{ref: ^ref} = kept ->
+        delay = div(kept.delay, 2_000) * 1_000
+        step_down_later(branch, ref, delay)
+        {:noreply, Map.put(state, branch, %{kept | delay: delay})}
+
+      _kept ->
+        {:noreply, state}
+    end
   end
 
-  def handle_info({:stable, _ref}, state), do: {:noreply, state}
-
-  defp retry_later(state) do
-    @timer.send_after(self(), :retry, state.delay)
-    %{state | ref: nil, delay: min(state.delay * 2, @max_delay)}
+  defp keep(branch, kept) do
+    case Process.whereis(branch) do
+      nil -> retry_later(branch, kept)
+      pid -> watch(branch, pid, kept)
+    end
   end
 
-  defp seconds(1_000), do: "1 second"
-  defp seconds(delay), do: "#{div(delay, 1_000)} seconds"
+  defp watch(branch, pid, kept) do
+    ref = Process.monitor(pid)
+
+    monitors =
+      for {name, process} <- branch.watched(),
+          into: %{ref => :branch},
+          do: {Process.monitor(name), process}
+
+    step_down_later(branch, ref, kept.delay)
+    %{kept | monitors: monitors, ref: ref}
+  end
+
+  defp down(branch, :branch, reason, kept) do
+    demonitor(kept.monitors)
+
+    IntegrationLogger.error(
+      "OpenTelemetry stopped: #{inspect(reason)}. AppSignal drops the data it " <>
+        "sends to the collector until it starts again#{in_seconds(kept.delay)}.",
+      stderr: true
+    )
+
+    retry_later(branch, kept)
+  end
+
+  # A supervisor stops its children before it stops itself, so the watched
+  # processes of a branch that stops go down before the branch does.
+  defp down(branch, process, reason, kept) do
+    {branch_monitor, watched} = Map.split(kept.monitors, [kept.ref])
+    demonitor(watched)
+
+    if branch.running?() do
+      demonitor(branch_monitor)
+
+      IntegrationLogger.warn(
+        "OpenTelemetry's #{process} stopped: #{inspect(reason)}. " <>
+          "AppSignal restarts OpenTelemetry#{in_seconds(kept.delay)}."
+      )
+
+      _ = Supervisor.terminate_child(Appsignal.Supervisor, branch)
+      retry_later(branch, kept)
+    else
+      %{kept | monitors: branch_monitor}
+    end
+  end
+
+  defp demonitor(monitors) do
+    Enum.each(Map.keys(monitors), &Process.demonitor(&1, [:flush]))
+  end
+
+  defp retry_later(branch, kept) do
+    _ = @timer.send_after(self(), {:retry, branch}, kept.delay)
+    delay = kept.delay |> Kernel.*(2) |> max(1_000) |> min(@max_delay)
+    %{kept | delay: delay, monitors: %{}, ref: nil}
+  end
+
+  defp step_down_later(_branch, _ref, 0), do: :ok
+
+  defp step_down_later(branch, ref, delay) do
+    _ = @timer.send_after(self(), {:step_down, branch, ref}, delay * @step_down_after)
+    :ok
+  end
+
+  defp in_seconds(0), do: ""
+  defp in_seconds(1_000), do: " in 1 second"
+  defp in_seconds(delay), do: " in #{div(delay, 1_000)} seconds"
 end

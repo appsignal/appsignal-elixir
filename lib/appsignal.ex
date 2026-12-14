@@ -53,20 +53,21 @@ defmodule Appsignal do
 
     attach_phoenix()
 
-    # The reloader stops last, after the SDK it restarts, and the
-    # OpenTelemetry SDK stops after the processes that end spans. The SDK's
-    # keeper stops before the SDK, so it only sees the SDK stop when it gives
-    # up.
-    children = [
-      Appsignal.Reloader,
-      Appsignal.OpenTelemetry.SDK,
-      {Appsignal.OpenTelemetry.Keeper, Appsignal.OpenTelemetry.SDK},
-      {Appsignal.Tracer, []},
-      {Appsignal.Monitor, []},
-      {Appsignal.Probes, []},
-      {Appsignal.CheckIn.Scheduler, []},
-      {Finch, name: AppsignalFinch, pools: %{default: Appsignal.Transmitter.pool_options()}}
-    ]
+    # The reloader stops last, after the OpenTelemetry branches it restarts,
+    # and those stop after the processes that end spans. The keeper stops
+    # before the branches it keeps, so it only sees a branch stop when it
+    # fails.
+    children =
+      [Appsignal.Reloader] ++
+        Appsignal.OpenTelemetry.Keeper.branches() ++
+        [
+          Appsignal.OpenTelemetry.Keeper,
+          {Appsignal.Tracer, []},
+          {Appsignal.Monitor, []},
+          {Appsignal.Probes, []},
+          {Appsignal.CheckIn.Scheduler, []},
+          {Finch, name: AppsignalFinch, pools: %{default: Appsignal.Transmitter.pool_options()}}
+        ]
 
     result = Supervisor.start_link(children, strategy: :one_for_one, name: Appsignal.Supervisor)
 
@@ -100,6 +101,12 @@ defmodule Appsignal do
   @doc false
   @spec initialize() :: :ok
   def initialize do
+    _ = Appsignal.OpenTelemetry.start(configure())
+    :ok
+  end
+
+  @doc false
+  def configure do
     case Appsignal.Dependencies.conflicts() do
       :ok ->
         initialize_extension()
@@ -108,15 +115,15 @@ defmodule Appsignal do
         _ = Config.initialize()
         Config.deactivate()
         Appsignal.Dependencies.log_conflicts(conflicts)
+        %{}
     end
-
-    :ok
   end
 
   defp initialize_extension do
     case {Config.initialize(), Config.configured_as_active?()} do
       {_, false} ->
         Appsignal.IntegrationLogger.info("AppSignal disabled.")
+        %{}
 
       {:ok, true} ->
         Appsignal.IntegrationLogger.debug("AppSignal starting.")
@@ -129,7 +136,7 @@ defmodule Appsignal do
           log_nif_loading_error()
         end
 
-        Appsignal.OpenTelemetry.start()
+        Config.config()
 
       {{:error, :invalid_config}, true} ->
         Appsignal.IntegrationLogger.warn(
@@ -137,6 +144,8 @@ defmodule Appsignal do
             "AppSignal metrics disabled.",
           stderr: true
         )
+
+        %{}
     end
   end
 
