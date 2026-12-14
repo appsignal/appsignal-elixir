@@ -34,6 +34,5 @@ defmodule Appsignal.FakeTimer do
     :ok
   end
 
-  defp tag({tag, _ref}), do: tag
-  defp tag(tag), do: tag
+  defp tag(message), do: elem(message, 0)
 end

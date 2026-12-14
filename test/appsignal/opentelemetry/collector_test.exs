@@ -554,7 +554,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       defp keeper do
         Appsignal.Supervisor
         |> Supervisor.which_children()
-        |> List.keyfind({OpenTelemetry.Keeper, OpenTelemetry.SDK}, 0)
+        |> List.keyfind(OpenTelemetry.Keeper, 0)
         |> elem(1)
       end
 

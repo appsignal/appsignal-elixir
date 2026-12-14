@@ -53,20 +53,21 @@ defmodule Appsignal do
 
     attach_phoenix()
 
-    # The reloader stops last, after the SDK it restarts, and the
-    # OpenTelemetry SDK stops after the processes that end spans. The SDK's
-    # keeper stops before the SDK, so it only sees the SDK stop when it gives
-    # up.
-    children = [
-      Appsignal.Reloader,
-      Appsignal.OpenTelemetry.SDK,
-      {Appsignal.OpenTelemetry.Keeper, Appsignal.OpenTelemetry.SDK},
-      {Appsignal.Tracer, []},
-      {Appsignal.Monitor, []},
-      {Appsignal.Probes, []},
-      {Appsignal.CheckIn.Scheduler, []},
-      {Finch, name: AppsignalFinch, pools: %{default: Appsignal.Transmitter.pool_options()}}
-    ]
+    # The reloader stops last, after the OpenTelemetry branches it restarts,
+    # and those stop after the processes that end spans. The keeper stops
+    # before the branches it keeps, so it only sees a branch stop when it
+    # fails.
+    children =
+      [Appsignal.Reloader] ++
+        Appsignal.OpenTelemetry.Keeper.branches() ++
+        [
+          Appsignal.OpenTelemetry.Keeper,
+          {Appsignal.Tracer, []},
+          {Appsignal.Monitor, []},
+          {Appsignal.Probes, []},
+          {Appsignal.CheckIn.Scheduler, []},
+          {Finch, name: AppsignalFinch, pools: %{default: Appsignal.Transmitter.pool_options()}}
+        ]
 
     result = Supervisor.start_link(children, strategy: :one_for_one, name: Appsignal.Supervisor)
 
