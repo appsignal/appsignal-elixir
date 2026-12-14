@@ -185,6 +185,27 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
                resource["appsignal.config.filter_request_payload"]
     end
 
+    test "sends header names in lowercase and with dashes" do
+      start(%{
+        collector_endpoint: HTTPServer.url(""),
+        push_api_key: "key",
+        request_headers: ["Accept-Language", "content_length"],
+        response_headers: ["Content-Type", "cache_control"]
+      })
+
+      export_span("exported span")
+      stop_sdk()
+
+      resource = resource(exports())
+
+      assert resource["appsignal.config.request_headers"] ==
+               {:array_value,
+                [{:string_value, "accept-language"}, {:string_value, "content-length"}]}
+
+      assert resource["appsignal.config.response_headers"] ==
+               {:array_value, [{:string_value, "content-type"}, {:string_value, "cache-control"}]}
+    end
+
     test "sends empty lists as empty arrays" do
       start(%{
         collector_endpoint: HTTPServer.url(""),

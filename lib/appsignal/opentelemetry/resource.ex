@@ -3,6 +3,7 @@ defmodule Appsignal.OpenTelemetry.Resource do
 
   require Record
 
+  alias Appsignal.Config
   alias Appsignal.Utils.UTF8
 
   @opentelemetry [:otel_attributes, :otel_resource]
@@ -74,8 +75,8 @@ defmodule Appsignal.OpenTelemetry.Resource do
       {"appsignal.config.ignore_errors", list(config[:ignore_errors])},
       {"appsignal.config.ignore_logs", list(config[:ignore_logs])},
       {"appsignal.config.ignore_namespaces", list(config[:ignore_namespaces])},
-      {"appsignal.config.request_headers", list(config[:request_headers]) || {}},
-      {"appsignal.config.response_headers", list(config[:response_headers]) || {}},
+      {"appsignal.config.request_headers", header_names(config[:request_headers]) || {}},
+      {"appsignal.config.response_headers", header_names(config[:response_headers]) || {}},
       {"appsignal.config.send_request_query_parameters", boolean(config[:send_params])},
       {"appsignal.config.send_request_payload", boolean(config[:send_params])},
       {"appsignal.config.send_function_parameters", boolean(config[:send_params])},
@@ -98,13 +99,15 @@ defmodule Appsignal.OpenTelemetry.Resource do
 
   # The exporter sends an empty list as a key-value list, which the collector
   # rejects, and a tuple as an array.
-  defp list(value) do
+  defp list(value, fun \\ &to_string/1) do
     if blank?(value) do
       nil
     else
-      value |> List.wrap() |> Enum.map(&to_string/1) |> List.to_tuple()
+      value |> List.wrap() |> Enum.map(fun) |> List.to_tuple()
     end
   end
+
+  defp header_names(value), do: list(value, &Config.normalize_header_name/1)
 
   defp boolean(value) do
     if blank?(value), do: nil, else: value == true

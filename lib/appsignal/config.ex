@@ -178,7 +178,17 @@ defmodule Appsignal.Config do
   end
 
   def request_headers do
-    Application.get_env(:appsignal, :config, @default_config)[:request_headers] || []
+    headers = Application.get_env(:appsignal, :config, @default_config)[:request_headers] || []
+
+    Enum.map(headers, &normalize_header_name/1)
+  end
+
+  @doc false
+  def normalize_header_name(name) do
+    name
+    |> to_string()
+    |> String.downcase()
+    |> String.replace("_", "-")
   end
 
   def ca_file_path do

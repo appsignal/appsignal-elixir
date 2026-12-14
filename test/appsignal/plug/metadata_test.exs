@@ -1,6 +1,7 @@
 if Appsignal.Dependencies.present?(:plug) do
   defmodule Appsignal.Plug.MetadataTest do
     use ExUnit.Case
+    import AppsignalTest.Utils, only: [with_config: 2]
 
     setup do
       %{conn: %Plug.Conn{}}
@@ -87,6 +88,30 @@ if Appsignal.Dependencies.present?(:plug) do
         refute conn
                |> Appsignal.Metadata.metadata()
                |> Map.get("req_headers.foo")
+      end
+    end
+
+    describe "when a request header is configured with a different spelling" do
+      setup %{conn: conn} do
+        %{conn: Plug.Conn.put_req_header(conn, "accept-language", "en-GB")}
+      end
+
+      test "extracts a request header configured with uppercase letters", %{conn: conn} do
+        metadata =
+          with_config(%{request_headers: ["Accept-Language"]}, fn ->
+            Appsignal.Metadata.metadata(conn)
+          end)
+
+        assert metadata["req_headers.accept-language"] == "en-GB"
+      end
+
+      test "extracts a request header configured with underscores", %{conn: conn} do
+        metadata =
+          with_config(%{request_headers: ["accept_language"]}, fn ->
+            Appsignal.Metadata.metadata(conn)
+          end)
+
+        assert metadata["req_headers.accept-language"] == "en-GB"
       end
     end
 
