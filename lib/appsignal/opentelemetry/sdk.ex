@@ -7,11 +7,10 @@ defmodule Appsignal.OpenTelemetry.SDK do
   @opentelemetry [:opentelemetry_app]
   @compile {:no_warn_undefined, Enum.reject(@opentelemetry, &Code.ensure_loaded?/1)}
 
-  # A supervisor that gives up exits with `:shutdown`, which a transient child
-  # leaves stopped without counting it as a restart, so the SDK giving up does
-  # not use up the restarts of AppSignal's supervisor. The SDK exports the
-  # spans it holds as it stops, within the five seconds its own supervisors
-  # allow.
+  # The SDK stops with `:shutdown` when any of its children stops, which a
+  # transient child leaves stopped without counting it as a restart, for the
+  # keeper to start again. The SDK exports the spans it holds as it stops,
+  # within the five seconds its own supervisors allow.
   def child_spec(_opts) do
     %{
       id: __MODULE__,
@@ -23,7 +22,7 @@ defmodule Appsignal.OpenTelemetry.SDK do
   end
 
   # AppSignal's supervisor stops when a child fails to start, so an SDK that
-  # fails to start is left stopped instead, for its keeper to start again.
+  # fails to start is left stopped instead, for the keeper to start again.
   def start_link do
     case OpenTelemetry.mode() do
       :collector -> start_supervisor()
@@ -49,7 +48,28 @@ defmodule Appsignal.OpenTelemetry.SDK do
       }
     ]
 
-    Supervisor.init(children, strategy: :rest_for_one, max_restarts: 3, max_seconds: 60)
+    Supervisor.init(children, strategy: :one_for_one, max_restarts: 0)
+  end
+
+  # OpenTelemetry adds the tracer provider and its span processors to its
+  # supervisors after starting those, so a restart inside OpenTelemetry can
+  # leave it running without them.
+  @doc false
+  def watched do
+    [
+      {:otel_tracer_provider_global, "tracer provider"},
+      {:otel_span_processor_sup_global, "span processors"}
+    ]
+  end
+
+  # OpenTelemetry's supervisor answers a call once it has restarted the
+  # children that stopped, and answers none while it stops.
+  @doc false
+  def running? do
+    _ = Supervisor.count_children(:opentelemetry_sup)
+    true
+  catch
+    :exit, _reason -> false
   end
 
   @doc false

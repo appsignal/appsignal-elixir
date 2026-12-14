@@ -487,6 +487,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
           end)
 
         refute log =~ "OpenTelemetry stopped"
+        refute log =~ "AppSignal restarts OpenTelemetry"
         assert OpenTelemetry.mode() == :collector
         assert Process.whereis(:opentelemetry_sup) == nil
 
@@ -569,58 +570,33 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         until(fn -> assert Process.whereis(:opentelemetry_sup) != sdk end)
       end
 
-      test "starts OpenTelemetry again after it crashes", %{config: config} do
-        restart_appsignal(config)
-
-        sdk = opentelemetry()
-
-        ExUnit.CaptureLog.capture_log(fn ->
-          crash_opentelemetry()
-          until(fn -> assert opentelemetry() not in [:undefined, sdk] end)
-        end)
-
-        export_span("span after a crash")
-        assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
-        assert spans(exports()) == ["span after a crash"]
-      end
-
-      # Makes AppSignal's supervisor for OpenTelemetry give up, by crashing
-      # OpenTelemetry once more than it restarts it.
-      defp crash_until_given_up do
-        Enum.reduce(1..4, nil, fn _, previous ->
-          until(fn -> assert opentelemetry() not in [:undefined, previous] end, 5_000)
-          sdk = opentelemetry()
-          crash_opentelemetry()
-          sdk
-        end)
-      end
-
-      # Stops AppSignal's supervisor for OpenTelemetry as it stops when it gives
-      # up.
+      # Stops AppSignal's supervisor for OpenTelemetry as it stops when one of
+      # its children stops.
       defp give_up do
         :ok = Supervisor.stop(OpenTelemetry.SDK, :shutdown)
       end
 
       defp count(log, line), do: length(String.split(log, line)) - 1
 
-      @given_up "[appsignal][ERROR] OpenTelemetry stopped: :shutdown. AppSignal drops the data " <>
-                  "it sends to the collector until it starts again, in"
+      @stopped "[appsignal][ERROR] OpenTelemetry stopped: :shutdown. AppSignal drops the data " <>
+                 "it sends to the collector until it starts again, in"
       @started_again "[INFO] OpenTelemetry started again."
       @failed_to_start "[appsignal][ERROR] OpenTelemetry failed to start:"
 
-      test "starts OpenTelemetry again after it keeps crashing", %{config: config} do
+      test "starts OpenTelemetry again after it crashes", %{config: config} do
         restart_appsignal(config)
         supervisor = Process.whereis(Appsignal.Supervisor)
 
         log =
           capture_integration_log(fn ->
             ExUnit.CaptureLog.capture_log(fn ->
-              crash_until_given_up()
+              crash_opentelemetry()
               until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [1_000] end, 5_000)
             end)
           end)
 
-        assert count(log, @given_up <> " 1 second.") == 1
+        assert count(log, @stopped <> " 1 second.") == 1
+        refute log =~ "AppSignal restarts OpenTelemetry"
         assert sdk_supervisor() == :undefined
         assert OpenTelemetry.mode() == :collector
         assert Process.whereis(Appsignal.Supervisor) == supervisor
@@ -634,9 +610,119 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         assert is_pid(opentelemetry())
         assert count(log, @started_again) == 1
 
-        export_span("span after starting again")
+        export_span("span after a crash")
         assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
-        assert spans(exports()) == ["span after starting again"]
+        assert spans(exports()) == ["span after a crash"]
+      end
+
+      # A tracer fetched while OpenTelemetry is stopped stays a no-op tracer, so
+      # the tests that crash part of it fetch one while it runs.
+      test "starts OpenTelemetry again after its tracer provider stops", %{config: config} do
+        restart_appsignal(config)
+        tracer = :opentelemetry.get_tracer(:appsignal_test)
+        sdk = opentelemetry()
+
+        log =
+          capture_integration_log(fn ->
+            ExUnit.CaptureLog.capture_log(fn ->
+              Process.exit(Process.whereis(:otel_tracer_provider_global), :kill)
+              until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [1_000] end)
+              assert sdk_supervisor() == :undefined
+
+              Appsignal.FakeTimer.fire(:retry)
+              until(fn -> assert opentelemetry() not in [:undefined, sdk] end, 5_000)
+            end)
+          end)
+
+        assert log =~
+                 "[WARNING] OpenTelemetry's tracer provider stopped: :killed. " <>
+                   "AppSignal restarts OpenTelemetry in 1 second."
+
+        refute log =~ "OpenTelemetry stopped"
+
+        :otel_span.end_span(:otel_tracer.start_span(tracer, "span from an earlier tracer", %{}))
+        export_span("span from a new tracer")
+        assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
+
+        assert Enum.sort(spans(exports())) == [
+                 "span from a new tracer",
+                 "span from an earlier tracer"
+               ]
+      end
+
+      test "starts OpenTelemetry again after its tracer provider crashes too often", %{
+        config: config
+      } do
+        restart_appsignal(config)
+        tracer = :opentelemetry.get_tracer(:appsignal_test)
+        sdk = opentelemetry()
+        providers = Process.whereis(:otel_tracer_provider_sup)
+        keeper = keeper()
+
+        log =
+          capture_integration_log(fn ->
+            ExUnit.CaptureLog.capture_log(fn ->
+              :sys.suspend(keeper)
+
+              until(
+                fn ->
+                  if Process.whereis(:otel_tracer_provider_sup) == providers do
+                    if provider = Process.whereis(:otel_tracer_provider_global),
+                      do: Process.exit(provider, :kill)
+
+                    flunk("OpenTelemetry has not given up on its tracer provider")
+                  end
+                end,
+                5_000
+              )
+
+              :sys.resume(keeper)
+              until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [1_000] end)
+              Appsignal.FakeTimer.fire(:retry)
+              until(fn -> assert opentelemetry() not in [:undefined, sdk] end, 5_000)
+            end)
+          end)
+
+        assert log =~
+                 "[WARNING] OpenTelemetry's tracer provider stopped: :killed. " <>
+                   "AppSignal restarts OpenTelemetry in 1 second."
+
+        :otel_span.end_span(:otel_tracer.start_span(tracer, "span after the crashes", %{}))
+        assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
+        assert spans(exports()) == ["span after the crashes"]
+      end
+
+      test "starts OpenTelemetry again after its span processor crashes too often", %{
+        config: config
+      } do
+        restart_appsignal(config)
+        tracer = :opentelemetry.get_tracer(:appsignal_test)
+        sdk = opentelemetry()
+
+        log =
+          capture_integration_log(fn ->
+            ExUnit.CaptureLog.capture_log(fn ->
+              processor = Process.whereis(:otel_batch_processor_global)
+              Process.exit(processor, :kill)
+
+              until(fn ->
+                assert Process.whereis(:otel_batch_processor_global) not in [nil, processor]
+              end)
+
+              Process.exit(Process.whereis(:otel_batch_processor_global), :kill)
+              until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [1_000] end)
+              Appsignal.FakeTimer.fire(:retry)
+              until(fn -> assert opentelemetry() not in [:undefined, sdk] end, 5_000)
+            end)
+          end)
+
+        assert log =~
+                 "[WARNING] OpenTelemetry's span processors stopped: :shutdown. " <>
+                   "AppSignal restarts OpenTelemetry in 1 second."
+
+        :otel_span.end_span(:otel_tracer.start_span(tracer, "span after the crashes", %{}))
+        assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
+        assert spans(exports()) == ["span after the crashes"]
       end
 
       test "runs reloads requested back to back one after the other", %{config: config} do
@@ -751,8 +837,8 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
           end)
 
         assert Appsignal.FakeTimer.delays(:retry) == [1_000, 2_000, 4_000, 1_000]
-        assert count(log, @given_up <> " 4 seconds.") == 1
-        assert count(log, @given_up <> " 1 second.") == 1
+        assert count(log, @stopped <> " 4 seconds.") == 1
+        assert count(log, @stopped <> " 1 second.") == 1
         assert count(log, @started_again) == 2
       end
 
