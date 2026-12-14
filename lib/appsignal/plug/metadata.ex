@@ -72,20 +72,20 @@ defmodule Appsignal.Plug.Metadata do
   end
 
   defp headers(req_headers) do
-    headers(req_headers, %{})
+    headers(req_headers, Appsignal.Config.request_headers(), %{})
   end
 
-  defp headers([{key, value} | tail], acc) do
+  defp headers([{key, value} | tail], allowlist, acc) do
     acc =
-      case key in Appsignal.Config.request_headers() do
+      case key in allowlist do
         true -> Map.put(acc, "req_headers.#{key}", value)
         false -> acc
       end
 
-    headers(tail, acc)
+    headers(tail, allowlist, acc)
   end
 
-  defp headers(_, acc) do
+  defp headers(_, _allowlist, acc) do
     acc
   end
 end
