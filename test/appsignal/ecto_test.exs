@@ -344,9 +344,25 @@ if Appsignal.Dependencies.present?(:ecto_sql) do
       end
 
       test "attaches to the repos in the :ecto_repos config option with attach/0" do
-        on_exit(fn -> :telemetry.detach({Appsignal.Ecto, Database.event(OtherRepo)}) end)
+        on_exit(&Appsignal.Ecto.attach/0)
 
         with_config(%{ecto_repos: [OtherRepo]}, &Appsignal.Ecto.attach/0)
+        assert attached?(Appsignal.Ecto, Database.event(OtherRepo))
+      end
+
+      test "detaches from the repos no longer in the configuration with attach/0" do
+        on_exit(&Appsignal.Ecto.attach/0)
+
+        Appsignal.Ecto.attach()
+        with_config(%{ecto_repos: [OtherRepo]}, &Appsignal.Ecto.attach/0)
+        refute attached?(Appsignal.Ecto, [:appsignal, :test, :repo, :query])
+      end
+
+      test "stays attached to a repo attached with attach/2 when attach/0 runs again" do
+        :ok = Appsignal.Ecto.attach(:appsignal, OtherRepo)
+        on_exit(fn -> :telemetry.detach({Appsignal.Ecto, Database.event(OtherRepo)}) end)
+
+        Appsignal.Ecto.attach()
         assert attached?(Appsignal.Ecto, Database.event(OtherRepo))
       end
     end

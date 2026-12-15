@@ -2,6 +2,7 @@ defmodule Appsignal.Ecto do
   @tracer Application.compile_env(:appsignal, :appsignal_tracer, Appsignal.Tracer)
   @span Application.compile_env(:appsignal, :appsignal_span, Appsignal.Span)
   @appsignal Application.compile_env(:appsignal, :appsignal, Appsignal)
+  @attached {__MODULE__, :attached}
   import Appsignal.Utils, only: [module_name: 1, native_to_milliseconds: 1]
 
   # For each measurement Ecto emits, the tag combinations we want to fan out to.
@@ -30,9 +31,12 @@ defmodule Appsignal.Ecto do
       |> Application.get_env(:config, %{})
       |> Map.get(:otp_app, nil)
 
-    otp_app
-    |> repos()
-    |> Enum.each(&attach(otp_app, &1))
+    repos = repos(otp_app)
+    events = Enum.map(repos, &query_event(otp_app, &1))
+
+    Appsignal.Telemetry.detach(__MODULE__, :persistent_term.get(@attached, []) -- events)
+    Enum.each(repos, &attach(otp_app, &1))
+    :persistent_term.put(@attached, events)
   end
 
   @doc """
@@ -40,10 +44,8 @@ defmodule Appsignal.Ecto do
   `otp_app` and `repo`.
   """
   def attach(otp_app, repo) do
-    event = telemetry_prefix(otp_app, repo) ++ [:query]
-
     __MODULE__
-    |> Appsignal.Telemetry.attach(%{event => &__MODULE__.handle_event/4})
+    |> Appsignal.Telemetry.attach(%{query_event(otp_app, repo) => &__MODULE__.handle_event/4})
     |> hd()
   end
 
@@ -52,9 +54,12 @@ defmodule Appsignal.Ecto do
   to.
   """
   def detach do
+    :persistent_term.erase(@attached)
     events = for %{id: {__MODULE__, event}} <- :telemetry.list_handlers([]), do: event
     Appsignal.Telemetry.detach(__MODULE__, events)
   end
+
+  defp query_event(otp_app, repo), do: telemetry_prefix(otp_app, repo) ++ [:query]
 
   defp repos(otp_app) do
     Application.get_env(:appsignal, :config, %{})[:ecto_repos] ||
