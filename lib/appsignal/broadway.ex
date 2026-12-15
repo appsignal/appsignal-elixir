@@ -9,16 +9,7 @@ defmodule Appsignal.Broadway do
   @moduledoc false
 
   def attach do
-    handlers = %{
-      [:broadway, :processor, :start] => &__MODULE__.broadway_processor_start/4,
-      [:broadway, :processor, :stop] => &__MODULE__.broadway_processor_stop/4,
-      [:broadway, :processor, :message, :start] => &__MODULE__.broadway_processor_message_start/4,
-      [:broadway, :processor, :message, :stop] => &__MODULE__.broadway_processor_message_stop/4,
-      [:broadway, :processor, :message, :exception] =>
-        &__MODULE__.broadway_processor_message_exception/4
-    }
-
-    for {event, fun} <- handlers do
+    for {event, fun} <- handlers() do
       detach = :telemetry.detach({__MODULE__, event})
       attach = :telemetry.attach({__MODULE__, event}, event, fun, :ok)
 
@@ -45,6 +36,21 @@ defmodule Appsignal.Broadway do
           error
       end
     end
+  end
+
+  def detach do
+    for event <- Map.keys(handlers()), do: :telemetry.detach({__MODULE__, event})
+  end
+
+  defp handlers do
+    %{
+      [:broadway, :processor, :start] => &__MODULE__.broadway_processor_start/4,
+      [:broadway, :processor, :stop] => &__MODULE__.broadway_processor_stop/4,
+      [:broadway, :processor, :message, :start] => &__MODULE__.broadway_processor_message_start/4,
+      [:broadway, :processor, :message, :stop] => &__MODULE__.broadway_processor_message_stop/4,
+      [:broadway, :processor, :message, :exception] =>
+        &__MODULE__.broadway_processor_message_exception/4
+    }
   end
 
   @doc """

@@ -10,23 +10,7 @@ defmodule Appsignal.Oban do
   @moduledoc false
 
   def attach do
-    exception_handler =
-      case Appsignal.Config.report_oban_errors() do
-        "all" -> &__MODULE__.oban_job_exception/4
-        "discard" -> &__MODULE__.oban_job_discard/4
-        "none" -> &__MODULE__.oban_job_stop/4
-      end
-
-    handlers = %{
-      [:oban, :job, :start] => &__MODULE__.oban_job_start/4,
-      [:oban, :job, :stop] => &__MODULE__.oban_job_stop/4,
-      [:oban, :job, :exception] => exception_handler,
-      [:oban, :engine, :insert_job, :start] => &__MODULE__.oban_insert_job_start/4,
-      [:oban, :engine, :insert_job, :stop] => &__MODULE__.oban_insert_job_stop/4,
-      [:oban, :engine, :insert_job, :exception] => &__MODULE__.oban_insert_job_stop/4
-    }
-
-    for {event, fun} <- handlers do
+    for {event, fun} <- handlers() do
       detach = :telemetry.detach({__MODULE__, event})
       attach = :telemetry.attach({__MODULE__, event}, event, fun, :ok)
 
@@ -47,6 +31,28 @@ defmodule Appsignal.Oban do
           error
       end
     end
+  end
+
+  def detach do
+    for event <- Map.keys(handlers()), do: :telemetry.detach({__MODULE__, event})
+  end
+
+  defp handlers do
+    exception_handler =
+      case Appsignal.Config.report_oban_errors() do
+        "all" -> &__MODULE__.oban_job_exception/4
+        "discard" -> &__MODULE__.oban_job_discard/4
+        "none" -> &__MODULE__.oban_job_stop/4
+      end
+
+    %{
+      [:oban, :job, :start] => &__MODULE__.oban_job_start/4,
+      [:oban, :job, :stop] => &__MODULE__.oban_job_stop/4,
+      [:oban, :job, :exception] => exception_handler,
+      [:oban, :engine, :insert_job, :start] => &__MODULE__.oban_insert_job_start/4,
+      [:oban, :engine, :insert_job, :stop] => &__MODULE__.oban_insert_job_stop/4,
+      [:oban, :engine, :insert_job, :exception] => &__MODULE__.oban_insert_job_stop/4
+    }
   end
 
   def oban_job_start(

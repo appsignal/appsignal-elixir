@@ -7,12 +7,7 @@ defmodule Appsignal.Absinthe do
   @moduledoc false
 
   def attach do
-    handlers = %{
-      [:absinthe, :execute, :operation, :start] => &__MODULE__.absinthe_execute_operation_start/4,
-      [:absinthe, :execute, :operation, :stop] => &__MODULE__.absinthe_execute_operation_stop/4
-    }
-
-    for {event, fun} <- handlers do
+    for {event, fun} <- handlers() do
       detach = :telemetry.detach({__MODULE__, event})
       attach = :telemetry.attach({__MODULE__, event}, event, fun, :ok)
 
@@ -39,6 +34,17 @@ defmodule Appsignal.Absinthe do
           error
       end
     end
+  end
+
+  def detach do
+    for event <- Map.keys(handlers()), do: :telemetry.detach({__MODULE__, event})
+  end
+
+  defp handlers do
+    %{
+      [:absinthe, :execute, :operation, :start] => &__MODULE__.absinthe_execute_operation_start/4,
+      [:absinthe, :execute, :operation, :stop] => &__MODULE__.absinthe_execute_operation_stop/4
+    }
   end
 
   def absinthe_execute_operation_start(_event, _measurements, metadata, _config) do

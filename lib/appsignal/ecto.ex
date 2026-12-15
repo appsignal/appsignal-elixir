@@ -38,20 +38,39 @@ defmodule Appsignal.Ecto do
   `otp_app` and `repo`.
   """
   def attach(otp_app, repo) do
-    event = telemetry_prefix(otp_app, repo) ++ [:query]
+    event = query_event(otp_app, repo)
+    detach = :telemetry.detach({__MODULE__, event})
+    attach = :telemetry.attach({__MODULE__, event}, event, &__MODULE__.handle_event/4, :ok)
 
-    case :telemetry.attach({__MODULE__, event}, event, &__MODULE__.handle_event/4, :ok) do
-      :ok ->
+    case {detach, attach} do
+      {:ok, :ok} ->
+        Appsignal.IntegrationLogger.debug("Appsignal.Ecto reattached to #{inspect(event)}")
+
+        :ok
+
+      {{:error, :not_found}, :ok} ->
         Appsignal.IntegrationLogger.debug("Appsignal.Ecto attached to #{inspect(event)}")
 
         :ok
 
-      {:error, _} = error ->
+      {_, {:error, _} = error} ->
         Logger.warning("Appsignal.Ecto not attached to #{inspect(event)}: #{inspect(error)}")
 
         error
     end
   end
+
+  @doc """
+  Detaches `Appsignal.Ecto` from every Ecto telemetry channel it is attached
+  to.
+  """
+  def detach do
+    for %{id: {__MODULE__, _event} = id} <- :telemetry.list_handlers([]) do
+      :telemetry.detach(id)
+    end
+  end
+
+  defp query_event(otp_app, repo), do: telemetry_prefix(otp_app, repo) ++ [:query]
 
   defp repos(otp_app) do
     Application.get_env(:appsignal, :config, %{})[:ecto_repos] ||

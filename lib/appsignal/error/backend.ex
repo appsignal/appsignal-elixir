@@ -7,20 +7,35 @@ defmodule Appsignal.Error.Backend do
 
   @tracer Application.compile_env(:appsignal, :appsignal_tracer, Appsignal.Tracer)
   @span Application.compile_env(:appsignal, :appsignal_span, Appsignal.Span)
+  @attached {__MODULE__, :attached}
 
   @behaviour :gen_event
 
   def init(opts), do: {:ok, opts}
 
   def attach do
+    _ = detach()
+
     case LoggerHandler.add_backend(Appsignal.Error.Backend) do
       {:error, error} ->
         Logger.warning("Appsignal.Error.Backend not attached to Logger: #{error}")
         :error
 
       _ ->
+        :persistent_term.put(@attached, true)
         Appsignal.IntegrationLogger.debug("Appsignal.Error.Backend attached to Logger")
         :ok
+    end
+  end
+
+  # On Elixir 1.15 and later, removing a Logger backend starts Logger's
+  # backend support, even when there is no backend to remove.
+  def detach do
+    if :persistent_term.get(@attached, false) do
+      :persistent_term.erase(@attached)
+      LoggerHandler.remove_backend(Appsignal.Error.Backend)
+    else
+      :ok
     end
   end
 
