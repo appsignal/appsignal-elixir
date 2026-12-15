@@ -18,6 +18,8 @@ defmodule Appsignal.EctoTest do
   end
 
   test "attach/0 attaches to configured repos" do
+    on_exit(&Ecto.attach/0)
+
     assert with_config(
              %{ecto_repos: [Appsignal.Test.RepoOne, Appsignal.Test.RepoTwo]},
              &Ecto.attach/0
@@ -25,6 +27,24 @@ defmodule Appsignal.EctoTest do
 
     assert attached?([:appsignal, :test, :repo_one, :query])
     assert attached?([:appsignal, :test, :repo_two, :query])
+  end
+
+  test "attach/0 detaches from the repos no longer in the configuration" do
+    on_exit(&Ecto.attach/0)
+
+    Ecto.attach()
+    with_config(%{ecto_repos: [Appsignal.Test.RepoOne]}, &Ecto.attach/0)
+
+    refute attached?([:appsignal, :test, :repo, :query])
+  end
+
+  test "attach/0 leaves a repo attached with attach/2 attached" do
+    :ok = Ecto.attach(:appsignal, Appsignal.Test.RepoOne)
+    on_exit(fn -> :telemetry.detach({Ecto, [:appsignal, :test, :repo_one, :query]}) end)
+
+    Ecto.attach()
+
+    assert attached?([:appsignal, :test, :repo_one, :query])
   end
 
   test "attach/2 attaches to events with custom prefixes" do
