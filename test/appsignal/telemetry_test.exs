@@ -176,6 +176,20 @@ defmodule Appsignal.TelemetryTest do
     end
   end
 
+  describe "detach/2" do
+    test "detaches the handlers attached for the events" do
+      Telemetry.attach(__MODULE__, %{[:appsignal_test, :detach] => &__MODULE__.handle/4})
+      Telemetry.detach(__MODULE__, [[:appsignal_test, :detach]])
+      :telemetry.execute([:appsignal_test, :detach], %{count: 1}, %{pid: self()})
+
+      refute_received {:handled, [:appsignal_test, :detach], _}
+    end
+
+    test "ignores events with no handler attached" do
+      assert Telemetry.detach(__MODULE__, [[:appsignal_test, :unattached]]) == [:ok]
+    end
+  end
+
   def handle(_event, _measurements, %{raise: true}, _config), do: raise("Handler!")
 
   def handle(event, measurements, %{pid: pid}, :ok) do

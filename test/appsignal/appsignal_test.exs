@@ -169,4 +169,61 @@ defmodule AppsignalTest do
       assert Appsignal.set_error(:error, %RuntimeError{}, []) == nil
     end
   end
+
+  describe "configure_integrations/0" do
+    setup do
+      on_exit(&Appsignal.configure_integrations/0)
+    end
+
+    test "detaches the integrations when AppSignal is not active" do
+      Appsignal.Ecto.attach(:appsignal, Appsignal.Test.Repo)
+      with_config(%{active: false}, &Appsignal.configure_integrations/0)
+
+      refute {Appsignal.Finch, [:finch, :request, :start]} in handler_ids()
+      refute {Appsignal.Ecto, [:appsignal, :test, :repo, :query]} in handler_ids()
+    end
+
+    test "detaches an integration that is turned off" do
+      with_config(%{instrument_finch: false}, &Appsignal.configure_integrations/0)
+
+      refute {Appsignal.Finch, [:finch, :request, :start]} in handler_ids()
+    end
+
+    test "attaches the integrations when AppSignal is active" do
+      with_config(%{active: false}, &Appsignal.configure_integrations/0)
+      Appsignal.configure_integrations()
+
+      assert {Appsignal.Finch, [:finch, :request, :start]} in handler_ids()
+    end
+  end
+
+  describe "config_change/3" do
+    setup do
+      on_exit(&reload/0)
+    end
+
+    @tag :skip_env_test_no_nif
+    test "detaches the integrations when AppSignal is no longer active" do
+      with_config(%{active: false}, &reload/0)
+
+      refute {Appsignal.Finch, [:finch, :request, :start]} in handler_ids()
+    end
+
+    @tag :skip_env_test_no_nif
+    test "attaches the integrations when AppSignal is active again" do
+      with_config(%{active: false}, &reload/0)
+      reload()
+
+      assert {Appsignal.Finch, [:finch, :request, :start]} in handler_ids()
+    end
+  end
+
+  defp reload do
+    :ok = Appsignal.config_change([], [], [])
+    :ok = Appsignal.Reloader.await()
+  end
+
+  defp handler_ids do
+    for %{id: id} <- :telemetry.list_handlers([]), do: id
+  end
 end

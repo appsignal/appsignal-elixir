@@ -8,13 +8,19 @@ defmodule Appsignal.Absinthe do
     if Appsignal.Dependencies.match?(:absinthe, ">= 1.6.0"), do: attach_handlers(), else: []
   end
 
+  def detach do
+    Appsignal.Telemetry.detach(__MODULE__, Map.keys(handlers()))
+  end
+
   defp attach_handlers do
-    handlers = %{
+    Appsignal.Telemetry.attach(__MODULE__, handlers())
+  end
+
+  defp handlers do
+    %{
       [:absinthe, :execute, :operation, :start] => &__MODULE__.absinthe_execute_operation_start/4,
       [:absinthe, :execute, :operation, :stop] => &__MODULE__.absinthe_execute_operation_stop/4
     }
-
-    Appsignal.Telemetry.attach(__MODULE__, handlers)
   end
 
   def absinthe_execute_operation_start(event, _measurements, metadata, _config) do

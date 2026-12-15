@@ -10,8 +10,16 @@ defmodule Appsignal.Broadway do
     if Appsignal.Dependencies.match?(:broadway, ">= 1.0.0"), do: attach_handlers(), else: []
   end
 
+  def detach do
+    Appsignal.Telemetry.detach(__MODULE__, Map.keys(handlers()))
+  end
+
   defp attach_handlers do
-    handlers = %{
+    Appsignal.Telemetry.attach(__MODULE__, handlers())
+  end
+
+  defp handlers do
+    %{
       [:broadway, :processor, :start] => &__MODULE__.broadway_processor_start/4,
       [:broadway, :processor, :stop] => &__MODULE__.broadway_processor_stop/4,
       [:broadway, :processor, :message, :start] => &__MODULE__.broadway_processor_message_start/4,
@@ -19,8 +27,6 @@ defmodule Appsignal.Broadway do
       [:broadway, :processor, :message, :exception] =>
         &__MODULE__.broadway_processor_message_exception/4
     }
-
-    Appsignal.Telemetry.attach(__MODULE__, handlers)
   end
 
   def broadway_processor_start(event, _measurements, metadata, _config) do

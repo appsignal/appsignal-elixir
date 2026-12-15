@@ -22,36 +22,7 @@ defmodule Appsignal do
     import Supervisor.Spec, warn: false
 
     initialize()
-
-    if Config.error_backend_enabled?() do
-      Appsignal.Error.Backend.attach()
-    end
-
-    if Config.instrument_ecto?() do
-      Appsignal.Ecto.attach()
-    end
-
-    if Config.instrument_finch?() do
-      Appsignal.Finch.attach()
-    end
-
-    if Config.instrument_oban?() do
-      Appsignal.Oban.attach()
-    end
-
-    if Config.instrument_tesla?() do
-      Appsignal.Tesla.attach()
-    end
-
-    if Config.instrument_absinthe?() do
-      Appsignal.Absinthe.attach()
-    end
-
-    if Config.instrument_broadway?() do
-      Appsignal.Broadway.attach()
-    end
-
-    attach_phoenix()
+    configure_integrations()
 
     # The reloader stops last, after the OpenTelemetry branches it restarts,
     # and those stop after the processes that end spans. The keeper stops
@@ -79,10 +50,28 @@ defmodule Appsignal do
     result
   end
 
-  defp attach_phoenix do
-    if Config.instrument_phoenix?() and Appsignal.Dependencies.conflicts() == :ok do
-      Appsignal.Phoenix.EventHandler.attach()
+  @doc false
+  @spec configure_integrations() :: :ok
+  def configure_integrations do
+    active = Config.active?()
+
+    integrations = [
+      {Appsignal.Error.Backend, Config.error_backend_enabled?()},
+      {Appsignal.Ecto, Config.instrument_ecto?()},
+      {Appsignal.Finch, Config.instrument_finch?()},
+      {Appsignal.Oban, Config.instrument_oban?()},
+      {Appsignal.Tesla, Config.instrument_tesla?()},
+      {Appsignal.Absinthe, Config.instrument_absinthe?()},
+      {Appsignal.Broadway, Config.instrument_broadway?()},
+      {Appsignal.Phoenix.EventHandler,
+       Config.instrument_phoenix?() and Appsignal.Dependencies.conflicts() == :ok}
+    ]
+
+    for {integration, enabled} <- integrations do
+      if active and enabled, do: integration.attach(), else: integration.detach()
     end
+
+    :ok
   end
 
   @doc false

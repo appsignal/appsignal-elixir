@@ -671,7 +671,7 @@ if Appsignal.Dependencies.present?(:phoenix) do
 
         on_exit(fn ->
           Application.unload(:appsignal_phoenix)
-          Appsignal.Phoenix.EventHandler.attach()
+          Appsignal.configure_integrations()
         end)
       end
 

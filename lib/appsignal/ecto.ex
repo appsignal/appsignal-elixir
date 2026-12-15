@@ -47,6 +47,15 @@ defmodule Appsignal.Ecto do
     |> hd()
   end
 
+  @doc """
+  Detaches `Appsignal.Ecto` from every Ecto telemetry channel it is attached
+  to.
+  """
+  def detach do
+    events = for %{id: {__MODULE__, event}} <- :telemetry.list_handlers([]), do: event
+    Appsignal.Telemetry.detach(__MODULE__, events)
+  end
+
   defp repos(otp_app) do
     Application.get_env(:appsignal, :config, %{})[:ecto_repos] ||
       Application.get_env(otp_app, :ecto_repos) ||

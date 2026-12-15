@@ -31,6 +31,7 @@ defmodule Appsignal.Reloader do
   def handle_cast(:reload, nil) do
     Appsignal.Nif.stop()
     _ = Appsignal.OpenTelemetry.restart(Appsignal.configure())
+    Appsignal.configure_integrations()
     {:noreply, nil}
   end
 end
