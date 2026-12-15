@@ -74,6 +74,7 @@ defmodule Appsignal.EctoTest do
       start_supervised!(Test.Tracer)
       start_supervised!(Test.Span)
       start_supervised!(Test.Monitor)
+      start_supervised!(FakeInet)
       fake_appsignal = start_supervised!(FakeAppsignal)
 
       :telemetry.execute(
@@ -145,6 +146,10 @@ defmodule Appsignal.EctoTest do
                  tags: %{repo: "Appsignal.Test.Repo", hostname: "Bobs-MBP.example.com"}
                }
              ] = FakeAppsignal.get_distribution_values(f, "ecto_idle_time")
+    end
+
+    test "looks up the hostname" do
+      assert self() in FakeInet.get(FakeInet, :gethostname_callers)
     end
   end
 
@@ -281,6 +286,52 @@ defmodule Appsignal.EctoTest do
       assert [_, _] = FakeAppsignal.get_distribution_values(f, "ecto_query_time")
       assert [_] = FakeAppsignal.get_distribution_values(f, "ecto_queue_time")
       assert [_, _] = FakeAppsignal.get_distribution_values(f, "ecto_total_time")
+    end
+  end
+
+  describe "handle_event/4, when AppSignal is not active" do
+    setup do
+      start_supervised!(Test.Nif)
+      start_supervised!(Test.Tracer)
+      start_supervised!(Test.Span)
+      start_supervised!(Test.Monitor)
+      start_supervised!(FakeInet)
+      fake_appsignal = start_supervised!(FakeAppsignal)
+
+      with_config(%{active: false}, fn ->
+        :telemetry.execute(
+          [:appsignal, :test, :repo, :query],
+          %{
+            decode_time: 2_204_000,
+            query_time: 5_386_000,
+            queue_time: 1_239_000,
+            idle_time: 12_017_000,
+            total_time: 8_829_000
+          },
+          %{
+            params: [],
+            query:
+              "SELECT u0.\"id\", u0.\"name\", u0.\"inserted_at\", u0.\"updated_at\" FROM \"users\" AS u0",
+            repo: Appsignal.Test.Repo,
+            result: :ok,
+            source: "users",
+            type: :ecto_sql_query
+          }
+        )
+      end)
+
+      [fake_appsignal: fake_appsignal]
+    end
+
+    test "does not emit distributions", %{fake_appsignal: f} do
+      for metric <- ~w(ecto_query_time ecto_queue_time ecto_decode_time
+                       ecto_idle_time ecto_total_time) do
+        assert FakeAppsignal.get_distribution_values(f, metric) == []
+      end
+    end
+
+    test "does not look up the hostname" do
+      refute self() in FakeInet.get(FakeInet, :gethostname_callers)
     end
   end
 

@@ -95,7 +95,9 @@ defmodule Appsignal.Oban do
     if job do
       @span.set_attribute(span, "priority", job.priority)
 
-      add_job_queue_time_value(job, queue)
+      if Appsignal.Config.active?() do
+        add_job_queue_time_value(job, queue)
+      end
 
       set_job_meta_attributes(span, job)
     end
@@ -140,9 +142,7 @@ defmodule Appsignal.Oban do
 
     @tracer.close_span(span)
 
-    increment_job_stop_counter(worker, queue, state)
-
-    add_job_duration_value(worker, duration, state)
+    add_job_stop_metrics(worker, queue, state, duration)
   end
 
   def oban_job_exception(
@@ -166,9 +166,7 @@ defmodule Appsignal.Oban do
     |> @span.add_error(kind, reason, stacktrace)
     |> @tracer.close_span()
 
-    increment_job_stop_counter(worker, queue, state)
-
-    add_job_duration_value(worker, duration, state)
+    add_job_stop_metrics(worker, queue, state, duration)
   end
 
   def oban_job_discard(event, measurements, metadata, config) do
@@ -209,6 +207,13 @@ defmodule Appsignal.Oban do
 
   def oban_insert_job_stop(_event, _measurements, _metadata, _config) do
     @tracer.close_span(@tracer.current_span())
+  end
+
+  defp add_job_stop_metrics(worker, queue, state, duration) do
+    if Appsignal.Config.active?() do
+      increment_job_stop_counter(worker, queue, state)
+      add_job_duration_value(worker, duration, state)
+    end
   end
 
   defp increment_job_stop_counter(worker, queue, state) do

@@ -268,6 +268,36 @@ defmodule Appsignal.ObanTest do
     end
   end
 
+  describe "oban_job_start/4 and oban_job_stop/4, when AppSignal is not active" do
+    setup do
+      start_supervised!(FakeInet)
+      fake_appsignal = start_supervised!(FakeAppsignal)
+
+      with_config(%{active: false}, fn ->
+        execute_job_start(%{job: sample_job()})
+        execute_job_stop()
+      end)
+
+      [fake_appsignal: fake_appsignal]
+    end
+
+    test "does not add job queue time distribution value", %{fake_appsignal: fake_appsignal} do
+      assert FakeAppsignal.get_distribution_values(fake_appsignal, "oban_job_queue_time") == []
+    end
+
+    test "does not increment job stop counter", %{fake_appsignal: fake_appsignal} do
+      assert FakeAppsignal.get_counters(fake_appsignal, "oban_job_count") == []
+    end
+
+    test "does not add job duration distribution value", %{fake_appsignal: fake_appsignal} do
+      assert FakeAppsignal.get_distribution_values(fake_appsignal, "oban_job_duration") == []
+    end
+
+    test "does not look up the hostname" do
+      refute self() in FakeInet.get(FakeInet, :gethostname_callers)
+    end
+  end
+
   describe "oban_job_exception/4" do
     setup do
       fake_appsignal = start_supervised!(FakeAppsignal)
@@ -458,6 +488,34 @@ defmodule Appsignal.ObanTest do
                },
                %{key: _, value: 123.456, tags: %{state: "discard", worker: "Test.Worker"}}
              ] = FakeAppsignal.get_distribution_values(fake_appsignal, "oban_job_duration")
+    end
+  end
+
+  describe "oban_job_exception/4, when AppSignal is not active" do
+    setup do
+      start_supervised!(FakeInet)
+      fake_appsignal = start_supervised!(FakeAppsignal)
+
+      with_config(%{}, &Appsignal.Oban.attach/0)
+
+      with_config(%{active: false}, fn ->
+        execute_job_start()
+        execute_job_exception()
+      end)
+
+      [fake_appsignal: fake_appsignal]
+    end
+
+    test "does not increment job stop counter", %{fake_appsignal: fake_appsignal} do
+      assert FakeAppsignal.get_counters(fake_appsignal, "oban_job_count") == []
+    end
+
+    test "does not add job duration distribution value", %{fake_appsignal: fake_appsignal} do
+      assert FakeAppsignal.get_distribution_values(fake_appsignal, "oban_job_duration") == []
+    end
+
+    test "does not look up the hostname" do
+      refute self() in FakeInet.get(FakeInet, :gethostname_callers)
     end
   end
 

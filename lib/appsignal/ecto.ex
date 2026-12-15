@@ -80,7 +80,12 @@ defmodule Appsignal.Ecto do
         %{repo: repo, query: query} = metadata,
         _config
       ) do
-    add_measurement_distributions(repo, measurements, metadata)
+    # AppSignal does not send metrics when it is not active. Skip building
+    # them, as that looks up the hostname on every query.
+    if Appsignal.Config.active?() do
+      add_measurement_distributions(repo, measurements, metadata)
+    end
+
     do_handle_event(current_span(metadata), total_time, repo, query)
   end
 
