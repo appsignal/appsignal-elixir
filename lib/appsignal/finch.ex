@@ -3,6 +3,7 @@ defmodule Appsignal.Finch do
 
   @tracer Application.compile_env(:appsignal, :appsignal_tracer, Appsignal.Tracer)
   @span Application.compile_env(:appsignal, :appsignal_span, Appsignal.Span)
+  @spans_key {__MODULE__, :spans}
 
   @moduledoc false
 
@@ -60,16 +61,27 @@ defmodule Appsignal.Finch do
   defp do_finch_request_start(parent, _name, request) do
     uri = %URI{scheme: Atom.to_string(request.scheme), host: request.host, port: request.port}
 
-    "http_request"
-    |> @tracer.create_span(parent)
-    |> @span.set_name("#{request.method} #{uri}")
-    |> @span.set_attribute("appsignal:category", "request.finch")
+    span =
+      "http_request"
+      |> @tracer.create_span(parent)
+      |> @span.set_name("#{request.method} #{uri}")
+      |> @span.set_attribute("appsignal:category", "request.finch")
+
+    Process.put(@spans_key, [span | Process.get(@spans_key, [])])
+    span
   end
 
   def finch_request_stop(_event, _measurements, %{name: name, request: _request}, _config) do
     if !has_prefix(name, "AppsignalFinch") do
-      if span = @tracer.current_span() do
-        @tracer.close_span(span)
+      case Process.get(@spans_key, []) do
+        [span | rest] ->
+          Process.put(@spans_key, rest)
+          @tracer.close_span(span)
+
+        [] ->
+          if span = @tracer.current_span() do
+            @tracer.close_span(span)
+          end
       end
     end
   end
