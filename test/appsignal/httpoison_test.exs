@@ -103,6 +103,10 @@ defmodule Appsignal.HTTPoisonTest do
     test "closes the span" do
       assert {:ok, [{%Span{}}]} = Test.Tracer.get(:close_span)
     end
+
+    test "keeps a fallback span name" do
+      assert {:ok, [{%Span{}, "GET https://example.com"}]} = Test.Span.get(:set_name)
+    end
   end
 
   defp attribute?(asserted_key, asserted_data) do

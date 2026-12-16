@@ -32,6 +32,10 @@ defmodule Appsignal.HTTPoison.Base do
           result = super(method, url, body, headers, options)
           if span, do: @span.set_name(span, span_name(result, method_string, url))
           result
+        rescue
+          error ->
+            if span, do: @span.set_name(span, sanitize_span_url(method_string, to_string(url)))
+            reraise error, __STACKTRACE__
         after
           if span, do: @tracer.close_span(span)
         end
