@@ -21,21 +21,31 @@ defmodule Appsignal.HTTPoison.Base do
 
         span =
           if parent do
-            %URI{scheme: scheme, host: host, port: port} = URI.parse(process_request_url(url))
-            sanitized_url = to_string(%URI{scheme: scheme, host: host, port: port})
-            method_string = method |> to_string() |> String.upcase()
-
             "http_request"
             |> @tracer.create_span(parent)
-            |> @span.set_name("#{method_string} #{sanitized_url}")
             |> @span.set_attribute("appsignal:category", "request.httpoison")
           end
 
+        method_string = method |> to_string() |> String.upcase()
+
         try do
-          super(method, url, body, headers, options)
+          result = super(method, url, body, headers, options)
+          if span, do: @span.set_name(span, span_name(result, method_string, url))
+          result
         after
           if span, do: @tracer.close_span(span)
         end
+      end
+
+      defp span_name({:ok, %{request_url: request_url}}, method, _url) when is_binary(request_url) do
+        sanitize_span_url(method, request_url)
+      end
+
+      defp span_name(_result, method, url), do: sanitize_span_url(method, to_string(url))
+
+      defp sanitize_span_url(method, url) do
+        %URI{scheme: scheme, host: host, port: port} = URI.parse(url)
+        "#{method} #{to_string(%URI{scheme: scheme, host: host, port: port})}"
       end
 
       defoverridable request: 5

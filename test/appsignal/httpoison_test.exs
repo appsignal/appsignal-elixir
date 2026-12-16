@@ -19,7 +19,7 @@ defmodule Appsignal.HTTPoisonTest do
     end
 
     test "returns the underlying response", %{result: result} do
-      assert result == {:ok, :fake_response}
+      assert {:ok, %{request_url: _}} = result
     end
   end
 
@@ -53,7 +53,7 @@ defmodule Appsignal.HTTPoisonTest do
     end
 
     test "returns the underlying response", %{result: result} do
-      assert result == {:ok, :fake_response}
+      assert {:ok, %{request_url: _}} = result
     end
   end
 
