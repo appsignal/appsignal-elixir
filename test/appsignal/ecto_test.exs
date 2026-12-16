@@ -36,6 +36,19 @@ defmodule Appsignal.EctoTest do
     Application.delete_env(:appsignal, Appsignal.Test.Repo, telemetry_prefix: :my_repo)
   end
 
+  test "attaches to repos whose telemetry_prefix is set at init" do
+    refute attached?([:runtime_prefix, :query])
+
+    :telemetry.execute(
+      [:ecto, :repo, :init],
+      %{},
+      %{repo: Appsignal.Test.RepoRuntime, opts: [telemetry_prefix: [:runtime_prefix]]}
+    )
+
+    assert attached?([:runtime_prefix, :query])
+    :telemetry.detach({Ecto, [:runtime_prefix, :query]})
+  end
+
   describe "handle_event/4, without a root span" do
     setup do
       start_supervised!(Test.Nif)
