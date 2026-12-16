@@ -56,7 +56,10 @@ defmodule Appsignal.Finch do
     nil
   end
 
-  defp do_finch_request_start(nil, _name, _request), do: nil
+  defp do_finch_request_start(nil, _name, _request) do
+    Process.put(@spans_key, [nil | Process.get(@spans_key, [])])
+    nil
+  end
 
   defp do_finch_request_start(parent, _name, request) do
     uri = %URI{scheme: Atom.to_string(request.scheme), host: request.host, port: request.port}
@@ -74,6 +77,10 @@ defmodule Appsignal.Finch do
   def finch_request_stop(_event, _measurements, %{name: name, request: _request}, _config) do
     if !has_prefix(name, "AppsignalFinch") do
       case Process.get(@spans_key, []) do
+        [nil | rest] ->
+          Process.put(@spans_key, rest)
+          :ok
+
         [span | rest] ->
           Process.put(@spans_key, rest)
           @tracer.close_span(span)
