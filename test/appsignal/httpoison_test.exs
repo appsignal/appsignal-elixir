@@ -57,6 +57,29 @@ defmodule Appsignal.HTTPoisonTest do
     end
   end
 
+  describe "request/5, with a custom processed URL" do
+    defmodule CustomURLHTTPoison do
+      use Appsignal.HTTPoison.Base
+
+      def process_request_url(url), do: "http://localhost:4000" <> url
+    end
+
+    setup do
+      start_supervised!(Test.Nif)
+      start_supervised!(Test.Tracer)
+      start_supervised!(Test.Span)
+      start_supervised!(Test.Monitor)
+
+      Appsignal.Tracer.create_span("http_request")
+      CustomURLHTTPoison.request(:get, "/users")
+      :ok
+    end
+
+    test "names the span after the processed URL" do
+      assert {:ok, [{%Span{}, "GET http://localhost:4000"}]} = Test.Span.get(:set_name)
+    end
+  end
+
   describe "request/5, when the request raises" do
     setup do
       start_supervised!(Test.Nif)

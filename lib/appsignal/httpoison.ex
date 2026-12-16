@@ -21,7 +21,7 @@ defmodule Appsignal.HTTPoison.Base do
 
         span =
           if parent do
-            %URI{scheme: scheme, host: host, port: port} = URI.parse(url)
+            %URI{scheme: scheme, host: host, port: port} = URI.parse(process_request_url(url))
             sanitized_url = to_string(%URI{scheme: scheme, host: host, port: port})
             method_string = method |> to_string() |> String.upcase()
 
