@@ -31,6 +31,8 @@ defmodule Appsignal.Ecto do
     otp_app
     |> repos()
     |> Enum.each(&attach(otp_app, &1))
+
+    attach_repo_init()
   end
 
   @doc """
@@ -39,11 +41,50 @@ defmodule Appsignal.Ecto do
   """
   def attach(otp_app, repo) do
     event = telemetry_prefix(otp_app, repo) ++ [:query]
+    attach_event(event, false)
+  end
 
+  defp attach_repo_init do
+    event = [:ecto, :repo, :init]
+
+    case :telemetry.attach({__MODULE__, event}, event, &__MODULE__.handle_repo_init/4, :ok) do
+      :ok ->
+        :ok
+
+      {:error, :already_exists} ->
+        :ok
+
+      {:error, _} = error ->
+        Logger.warning("Appsignal.Ecto not attached to #{inspect(event)}: #{inspect(error)}")
+        error
+    end
+  end
+
+  @doc false
+  def handle_repo_init(_event, _measurements, metadata, _config) do
+    repo = metadata.repo
+
+    prefix =
+      case metadata[:opts] do
+        opts when is_list(opts) -> Keyword.get(opts, :telemetry_prefix)
+        _ -> nil
+      end
+      |> case do
+        prefix when is_list(prefix) -> prefix
+        _ -> default_telemetry_prefix(repo)
+      end
+
+    attach_event(prefix ++ [:query], true)
+  end
+
+  defp attach_event(event, ignore_exists?) do
     case :telemetry.attach({__MODULE__, event}, event, &__MODULE__.handle_event/4, :ok) do
       :ok ->
         Appsignal.IntegrationLogger.debug("Appsignal.Ecto attached to #{inspect(event)}")
 
+        :ok
+
+      {:error, :already_exists} when ignore_exists? ->
         :ok
 
       {:error, _} = error ->
@@ -67,10 +108,14 @@ defmodule Appsignal.Ecto do
         prefix
 
       _ ->
-        repo
-        |> Module.split()
-        |> Enum.map(&(&1 |> Macro.underscore() |> String.to_atom()))
+        default_telemetry_prefix(repo)
     end
+  end
+
+  defp default_telemetry_prefix(repo) do
+    repo
+    |> Module.split()
+    |> Enum.map(&(&1 |> Macro.underscore() |> String.to_atom()))
   end
 
   @doc false
