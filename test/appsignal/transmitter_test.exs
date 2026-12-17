@@ -100,6 +100,11 @@ defmodule Appsignal.TransmitterTest do
   describe "start_link/0" do
     setup do
       Application.delete_env(:appsignal, :http_client)
+
+      on_exit(fn ->
+        Supervisor.terminate_child(Appsignal.Supervisor, AppsignalFinch)
+        Supervisor.restart_child(Appsignal.Supervisor, AppsignalFinch)
+      end)
     end
 
     test "starts Finch again after its supervisor is killed" do
@@ -117,6 +122,24 @@ defmodule Appsignal.TransmitterTest do
       end)
 
       assert Process.whereis(Appsignal.Supervisor) == supervisor
+    end
+
+    test "logs a warning and leaves Finch stopped when it fails to start" do
+      start_supervised!(FakeFile)
+      path = "test/fixtures/missing/sslkeylog.txt"
+
+      with_env(%{"SSLKEYLOGFILE" => path}, fn ->
+        :ok = Supervisor.terminate_child(Appsignal.Supervisor, AppsignalFinch)
+
+        assert {:ok, :undefined} =
+                 Supervisor.restart_child(Appsignal.Supervisor, AppsignalFinch)
+      end)
+
+      assert Enum.any?(FakeFile.all(), fn {_path, log, _options} ->
+               log =~
+                 "[WARNING] Failed to start AppSignal's internal HTTP client, so check-ins are " <>
+                   "not sent until AppSignal restarts: could not open #{inspect(path)}"
+             end)
     end
   end
 
