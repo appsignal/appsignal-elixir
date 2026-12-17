@@ -681,5 +681,49 @@ if Appsignal.Dependencies.present?(:phoenix) do
         end
       end
     end
+
+    describe "starting, with appsignal_phoenix 2.x's event handler loaded" do
+      setup do
+        for event <- @events do
+          :telemetry.detach({Appsignal.Phoenix.EventHandler, event})
+        end
+
+        module = Appsignal.Phoenix.EventHandler
+        {^module, binary, file} = :code.get_object_code(module)
+
+        {:ok, ^module, legacy_binary} =
+          :compile.forms([
+            {:attribute, 1, :module, module},
+            {:attribute, 1, :export, [attach: 0]},
+            {:function, 1, :attach, 0, [{:clause, 1, [], [], [{:atom, 1, :ok}]}]}
+          ])
+
+        :code.purge(module)
+
+        {:module, ^module} =
+          :code.load_binary(
+            module,
+            ~c"/appsignal_phoenix/ebin/Elixir.Appsignal.Phoenix.EventHandler.beam",
+            legacy_binary
+          )
+
+        on_exit(fn ->
+          :code.purge(module)
+          {:module, ^module} = :code.load_binary(module, file, binary)
+          :code.purge(module)
+          Appsignal.configure_integrations()
+        end)
+      end
+
+      test "starts without calling the event handler" do
+        with_frozen_environment(fn ->
+          ExUnit.CaptureLog.capture_log(fn -> Appsignal.start([], []) end)
+        end)
+
+        for event <- @events do
+          refute attached?(Appsignal.Phoenix.EventHandler, event)
+        end
+      end
+    end
   end
 end

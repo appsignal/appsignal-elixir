@@ -55,23 +55,31 @@ defmodule Appsignal do
   def configure_integrations do
     active = Config.active?()
 
-    integrations = [
-      {Appsignal.Error.Backend, Config.error_backend_enabled?()},
-      {Appsignal.Ecto, Config.instrument_ecto?()},
-      {Appsignal.Finch, Config.instrument_finch?()},
-      {Appsignal.Oban, Config.instrument_oban?()},
-      {Appsignal.Tesla, Config.instrument_tesla?()},
-      {Appsignal.Absinthe, Config.instrument_absinthe?()},
-      {Appsignal.Broadway, Config.instrument_broadway?()},
-      {Appsignal.Phoenix.EventHandler,
-       Config.instrument_phoenix?() and Appsignal.Dependencies.conflicts() == :ok}
-    ]
+    integrations =
+      [
+        {Appsignal.Error.Backend, Config.error_backend_enabled?()},
+        {Appsignal.Ecto, Config.instrument_ecto?()},
+        {Appsignal.Finch, Config.instrument_finch?()},
+        {Appsignal.Oban, Config.instrument_oban?()},
+        {Appsignal.Tesla, Config.instrument_tesla?()},
+        {Appsignal.Absinthe, Config.instrument_absinthe?()},
+        {Appsignal.Broadway, Config.instrument_broadway?()}
+      ] ++ phoenix_integrations()
 
     for {integration, enabled} <- integrations do
       if active and enabled, do: integration.attach(), else: integration.detach()
     end
 
     :ok
+  end
+
+  # Under a conflict, the loaded `Appsignal.Phoenix.EventHandler` can be the
+  # one from `appsignal_phoenix` 2.x, which has no `detach/0`.
+  defp phoenix_integrations do
+    case Appsignal.Dependencies.conflicts() do
+      :ok -> [{Appsignal.Phoenix.EventHandler, Config.instrument_phoenix?()}]
+      {:error, _} -> []
+    end
   end
 
   @doc false
