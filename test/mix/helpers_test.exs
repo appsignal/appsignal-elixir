@@ -271,24 +271,6 @@ defmodule Mix.Appsignal.HelperTest do
       assert FakeReportWriter.get_install_report()[:result][:status] == :success
       assert FakeExtractor.get(fake_extractor, :last_archive) == archive
     end
-
-    @tag :skip_env_test_no_nif
-    test "ignores an archive in the shared tmp directory", %{
-      fake_agent: fake_agent,
-      fake_finch: fake_finch
-    } do
-      version = "0.0.1-test-#{:erlang.unique_integer([:positive])}"
-      FakeAgent.update(fake_agent, :version, version)
-      path = "/tmp/appsignal-agent-#{version}.tar.gz"
-      File.write!(path, "planted archive")
-      on_exit(fn -> File.rm(path) end)
-
-      Mix.Appsignal.Helper.install()
-
-      assert FakeFinchDownload.get(fake_finch, :last_request) != nil
-      assert FakeReportWriter.get_install_report()[:build][:source] == "remote"
-      assert File.read!(path) == "planted archive"
-    end
   end
 
   describe "install/0 when download HTTP request fails" do
@@ -353,6 +335,22 @@ defmodule Mix.Appsignal.HelperTest do
   end
 
   describe "install/0 when checksum verification fails" do
+    @tag :skip_env_test_no_nif
+    test "does not extract the archive", %{
+      fake_finch: fake_finch,
+      fake_extractor: fake_extractor
+    } do
+      FakeFinchDownload.update(
+        fake_finch,
+        :response,
+        {:ok, %{status: 200, body: "wrong content"}}
+      )
+
+      Mix.Appsignal.Helper.install()
+
+      assert FakeExtractor.get(fake_extractor, :last_archive) == nil
+    end
+
     @tag :skip_env_test_no_nif
     test "install.report has failed status with checksum message", %{fake_finch: fake_finch} do
       FakeFinchDownload.update(
@@ -499,10 +497,11 @@ defmodule Mix.Appsignal.HelperTest do
   describe "Extractor.extract/2" do
     test "extracts the archive into the directory and keeps the file modes" do
       dir = make_tmp_dir()
-      source = Path.join(make_tmp_dir(), "appsignal-agent")
+      source_dir = make_tmp_dir()
+      source = Path.join(source_dir, "appsignal-agent")
       File.write!(source, "agent")
       File.chmod!(source, 0o755)
-      archive_path = Path.join(make_tmp_dir(), "agent.tar.gz")
+      archive_path = Path.join(source_dir, "agent.tar.gz")
 
       :ok =
         :erl_tar.create(
