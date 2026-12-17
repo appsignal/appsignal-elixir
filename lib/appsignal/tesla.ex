@@ -3,6 +3,7 @@ defmodule Appsignal.Tesla do
 
   @tracer Application.compile_env(:appsignal, :appsignal_tracer, Appsignal.Tracer)
   @span Application.compile_env(:appsignal, :appsignal_span, Appsignal.Span)
+  @active_key {__MODULE__, :active}
 
   @moduledoc false
 
@@ -66,10 +67,14 @@ defmodule Appsignal.Tesla do
 
     name = "#{upcased_method} #{sanitised_url}"
 
-    "http_request"
-    |> @tracer.create_span(parent)
-    |> @span.set_name(name)
-    |> @span.set_attribute("appsignal:category", "request.tesla")
+    span =
+      "http_request"
+      |> @tracer.create_span(parent)
+      |> @span.set_name(name)
+      |> @span.set_attribute("appsignal:category", "request.tesla")
+
+    Process.put(@active_key, true)
+    span
   end
 
   # Sanitises an URL by keeping only its scheme, host and port.
@@ -178,6 +183,7 @@ defmodule Appsignal.Tesla do
   end
 
   def tesla_request_stop(_event, _measurements, _metadata, _config) do
+    Process.delete(@active_key)
     @tracer.close_span(@tracer.current_span())
   end
 end
