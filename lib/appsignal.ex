@@ -24,6 +24,7 @@ defmodule Appsignal do
 
     # An ETS table lives as long as the process that created it, and the
     # process that runs this callback lives as long as the application.
+    Appsignal.Error.Reported.new()
     Appsignal.Metrics.new()
 
     initialize()
