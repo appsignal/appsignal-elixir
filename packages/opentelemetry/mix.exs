@@ -43,9 +43,13 @@ defmodule AppsignalOpentelemetry.MixProject do
   # AppSignal starts the OpenTelemetry SDK itself, after configuring it, and
   # only when it sends its data to a collector. An application that depends on
   # this package would otherwise start the SDK before AppSignal, with its
-  # defaults.
+  # defaults. The opentelemetry application cannot be included as well,
+  # because opentelemetry_experimental lists it as a regular application, and
+  # a release refuses an application that is both. So it is left out of this
+  # package's applications instead, and releases get it through
+  # opentelemetry_experimental.
   def application do
-    [included_applications: [:opentelemetry, :opentelemetry_exporter]]
+    [included_applications: [:opentelemetry_exporter, :opentelemetry_experimental]]
   end
 
   # AppSignal starts the SDK and exports through internals of these packages,
@@ -53,9 +57,11 @@ defmodule AppsignalOpentelemetry.MixProject do
   defp deps do
     [
       appsignal(),
-      {:opentelemetry, "~> 1.7.0"},
+      {:opentelemetry, "~> 1.7.0", runtime: false},
       {:opentelemetry_api, "~> 1.5.0"},
-      {:opentelemetry_exporter, "~> 1.11.0"}
+      {:opentelemetry_exporter, "~> 1.11.0"},
+      {:opentelemetry_experimental, "~> 0.6.0"},
+      {:opentelemetry_api_experimental, "~> 0.6.0"}
     ]
   end
 

@@ -14,7 +14,9 @@ defmodule Appsignal.Error.Reported do
   @expiry Application.compile_env(:appsignal, :deletion_delay, 5_000)
 
   def new do
-    :ets.new(@table, [:named_table, :public, :set])
+    if :ets.whereis(@table) == :undefined do
+      :ets.new(@table, [:named_table, :public, :set])
+    end
   end
 
   def record(%Span{pid: pid}, [_ | _] = stacktrace) do
