@@ -6,6 +6,7 @@ defmodule Appsignal.OpenTelemetry.SDK do
 
   @opentelemetry [:opentelemetry_app]
   @compile {:no_warn_undefined, Enum.reject(@opentelemetry, &Code.ensure_loaded?/1)}
+  @shutdown Application.compile_env(:appsignal, :appsignal_sdk_shutdown, 15_000)
 
   # The SDK stops with `:shutdown` when any of its children stops, which a
   # transient child leaves stopped without counting it as a restart, for the
@@ -17,7 +18,7 @@ defmodule Appsignal.OpenTelemetry.SDK do
       start: {__MODULE__, :start_link, []},
       type: :supervisor,
       restart: :transient,
-      shutdown: :infinity
+      shutdown: @shutdown
     }
   end
 
@@ -53,12 +54,15 @@ defmodule Appsignal.OpenTelemetry.SDK do
 
   # OpenTelemetry adds the tracer provider and its span processors to its
   # supervisors after starting those, so a restart inside OpenTelemetry can
-  # leave it running without them.
+  # leave it running without them. It also starts without its batch span
+  # processor while an earlier one, which outlives its supervisor to export
+  # the spans it holds, still has the processor's name.
   @doc false
   def watched do
     [
       {:otel_tracer_provider_global, "tracer provider"},
-      {:otel_span_processor_sup_global, "span processors"}
+      {:otel_span_processor_sup_global, "span processors"},
+      {:otel_batch_processor_global, "batch span processor"}
     ]
   end
 

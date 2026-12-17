@@ -40,10 +40,7 @@ defmodule Appsignal.OpenTelemetry do
     # The keeper takes any stop of a branch for a failure, and starts it again.
     _ = Supervisor.terminate_child(Appsignal.Supervisor, Keeper)
 
-    Enum.each(
-      Enum.reverse(Keeper.branches()),
-      &Supervisor.terminate_child(Appsignal.Supervisor, &1)
-    )
+    Enum.each(Enum.reverse(Keeper.branches()), &Keeper.stop_branch/1)
 
     mode = start(config, exporters)
     Enum.each(Keeper.branches(), &Supervisor.restart_child(Appsignal.Supervisor, &1))

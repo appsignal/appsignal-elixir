@@ -12,6 +12,38 @@ defmodule Appsignal.OpenTelemetry.Keeper do
   @doc false
   def branches, do: @branches
 
+  # AppSignal's supervisor kills a branch that does not stop within the
+  # shutdown time in its child spec, which runs none of the branch's code.
+  @doc false
+  def monitor(branch), do: {branch, Process.monitor(branch)}
+
+  @doc false
+  def warn_if_killed({branch, ref}) do
+    receive do
+      {:DOWN, ^ref, :process, _pid, :killed} ->
+        %{shutdown: shutdown} = Supervisor.child_spec(branch, [])
+
+        IntegrationLogger.warn(
+          "OpenTelemetry did not stop within #{div(shutdown, 1_000)} seconds, so " <>
+            "AppSignal stopped it without sending the data it still held."
+        )
+
+      {:DOWN, ^ref, :process, _pid, _reason} ->
+        :ok
+    after
+      0 -> Process.demonitor(ref, [:flush])
+    end
+
+    :ok
+  end
+
+  @doc false
+  def stop_branch(branch) do
+    monitor = monitor(branch)
+    _ = Supervisor.terminate_child(Appsignal.Supervisor, branch)
+    warn_if_killed(monitor)
+  end
+
   def start_link(_opts) do
     case OpenTelemetry.mode() do
       :collector -> GenServer.start_link(__MODULE__, @branches)
@@ -112,7 +144,7 @@ defmodule Appsignal.OpenTelemetry.Keeper do
           "AppSignal restarts OpenTelemetry#{in_seconds(kept.delay)}."
       )
 
-      _ = Supervisor.terminate_child(Appsignal.Supervisor, branch)
+      stop_branch(branch)
       retry_later(branch, kept)
     else
       %{kept | monitors: branch_monitor}
