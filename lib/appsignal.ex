@@ -33,7 +33,8 @@ defmodule Appsignal do
     # The reloader stops last, after the OpenTelemetry branches it restarts,
     # and those stop after the processes that end spans. The keeper stops
     # before the branches it keeps, so it only sees a branch stop when it
-    # fails.
+    # fails. Finch stops after the check-in scheduler, which sends the
+    # check-ins it holds as it stops.
     children =
       [Appsignal.Reloader] ++
         Appsignal.OpenTelemetry.Keeper.branches() ++
@@ -42,8 +43,8 @@ defmodule Appsignal do
           {Appsignal.Tracer, []},
           {Appsignal.Monitor, []},
           {Appsignal.Probes, []},
-          {Appsignal.CheckIn.Scheduler, []},
-          {Appsignal.Transmitter, []}
+          {Appsignal.Transmitter, []},
+          {Appsignal.CheckIn.Scheduler, []}
         ]
 
     result = Supervisor.start_link(children, strategy: :one_for_one, name: Appsignal.Supervisor)
