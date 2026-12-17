@@ -259,6 +259,26 @@ defmodule Appsignal.CheckInSchedulerTest do
              )
     end
 
+    test "it transmits the stored events while AppSignal's Finch runs when AppSignal stops" do
+      FakeDebounce.set_debounce(:never)
+      test = self()
+
+      FakeTransmitter.set_response(fn ->
+        send(test, {:finch, Process.whereis(AppsignalFinch)})
+        {:ok, %{status: 200, body: :fake, headers: :fake, trailers: :fake}}
+      end)
+
+      on_exit(fn -> {:ok, _} = Application.ensure_all_started(:appsignal) end)
+
+      Cron.start(Cron.new("cron-checkin-name"))
+      until_all_messages_processed(Scheduler)
+
+      :ok = Application.stop(:appsignal)
+
+      assert_received {:finch, finch}
+      assert is_pid(finch)
+    end
+
     test "it does not transmit the events twice when it receives a shutdown signal during a transmission" do
       # Cause the transmission to raise an exception, triggering the process
       # to shut down, and `terminate/2` to be called, without the current
