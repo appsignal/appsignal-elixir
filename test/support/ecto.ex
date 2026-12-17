@@ -98,7 +98,7 @@ if Appsignal.Dependencies.present?(:ecto_sql) do
     """
     def attach(repo) do
       :ok = Appsignal.Ecto.attach(:appsignal, repo)
-      ExUnit.Callbacks.on_exit(fn -> :telemetry.detach({Appsignal.Ecto, event(repo)}) end)
+      ExUnit.Callbacks.on_exit(fn -> Appsignal.Ecto.detach(:appsignal, repo) end)
       repo
     end
 

@@ -177,6 +177,7 @@ defmodule AppsignalTest do
 
     test "detaches the integrations when AppSignal is not active" do
       Appsignal.Ecto.attach(:appsignal, Appsignal.Test.Repo)
+      on_exit(fn -> Appsignal.Ecto.detach(:appsignal, Appsignal.Test.Repo) end)
       with_config(%{active: false}, &Appsignal.configure_integrations/0)
 
       refute {Appsignal.Finch, [:finch, :request, :start]} in handler_ids()

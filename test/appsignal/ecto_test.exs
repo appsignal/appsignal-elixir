@@ -359,11 +359,44 @@ if Appsignal.Dependencies.present?(:ecto_sql) do
       end
 
       test "stays attached to a repo attached with attach/2 when attach/0 runs again" do
-        :ok = Appsignal.Ecto.attach(:appsignal, OtherRepo)
-        on_exit(fn -> :telemetry.detach({Appsignal.Ecto, Database.event(OtherRepo)}) end)
+        Database.attach(OtherRepo)
 
         Appsignal.Ecto.attach()
         assert attached?(Appsignal.Ecto, Database.event(OtherRepo))
+      end
+
+      test "does not attach to a repo with attach/2 when AppSignal is not active" do
+        on_exit(fn -> Appsignal.Ecto.detach(:appsignal, OtherRepo) end)
+
+        with_config(%{active: false}, fn -> Appsignal.Ecto.attach(:appsignal, OtherRepo) end)
+        refute attached?(Appsignal.Ecto, Database.event(OtherRepo))
+      end
+
+      test "attaches again to a repo attached with attach/2 when AppSignal is active again" do
+        on_exit(&Appsignal.configure_integrations/0)
+        Database.attach(OtherRepo)
+
+        with_config(%{active: false}, &Appsignal.configure_integrations/0)
+        refute attached?(Appsignal.Ecto, Database.event(OtherRepo))
+
+        Appsignal.configure_integrations()
+        assert attached?(Appsignal.Ecto, Database.event(OtherRepo))
+      end
+
+      test "detaches from a repo attached with attach/2 with detach/2" do
+        :ok = Appsignal.Ecto.attach(:appsignal, OtherRepo)
+        Appsignal.Ecto.detach(:appsignal, OtherRepo)
+        refute attached?(Appsignal.Ecto, Database.event(OtherRepo))
+
+        Appsignal.Ecto.attach()
+        refute attached?(Appsignal.Ecto, Database.event(OtherRepo))
+      end
+
+      test "stays attached to a configured repo with detach/2" do
+        :ok = Appsignal.Ecto.attach(:appsignal, Repo)
+        Appsignal.Ecto.detach(:appsignal, Repo)
+
+        assert attached?(Appsignal.Ecto, [:appsignal, :test, :repo, :query])
       end
     end
 
@@ -384,6 +417,7 @@ if Appsignal.Dependencies.present?(:ecto_sql) do
 
       test "reattaches to a repo it is already attached to, recording its queries once" do
         assert :ok = Appsignal.Ecto.attach(:appsignal, Repo)
+        on_exit(fn -> Appsignal.Ecto.detach(:appsignal, Repo) end)
 
         instrumented(fn -> Repo.all(Movie) end)
         assert [_root, %{"name" => "Query Appsignal.Test.Repo"}] = spans()
@@ -395,7 +429,7 @@ if Appsignal.Dependencies.present?(:ecto_sql) do
         Database.start(OtherRepo)
 
         :ok = Appsignal.Ecto.attach(:appsignal, OtherRepo)
-        on_exit(fn -> :telemetry.detach({Appsignal.Ecto, [:other_repo, :query]}) end)
+        on_exit(fn -> Appsignal.Ecto.detach(:appsignal, OtherRepo) end)
 
         instrumented(fn -> OtherRepo.all(Movie) end)
         assert [_root, %{"name" => "Query AppsignalTest.Ecto.OtherRepo"}] = spans()
