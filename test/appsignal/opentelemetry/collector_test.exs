@@ -565,6 +565,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
 
         refute log =~ "OpenTelemetry stopped"
         refute log =~ "AppSignal restarts OpenTelemetry"
+        refute log =~ "OpenTelemetry did not stop"
         assert OpenTelemetry.mode() == :collector
         assert Process.whereis(:opentelemetry_sup) == nil
 
@@ -846,6 +847,51 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         assert spans(exports()) == ["span after the restarts"]
       end
 
+      # Freezes OpenTelemetry's supervisor, which then answers no shutdown
+      # request, until the test ends.
+      defp freeze_opentelemetry do
+        sdk = Process.whereis(:opentelemetry_sup)
+        :erlang.suspend_process(sdk)
+        on_exit(fn -> Process.exit(sdk, :kill) end)
+        sdk
+      end
+
+      @killed "[WARNING] OpenTelemetry did not stop within 2 seconds, so AppSignal " <>
+                "stopped it without sending the data it still held."
+
+      test "stops when OpenTelemetry does not stop in time", %{config: config} do
+        restart_appsignal(config)
+        sdk = freeze_opentelemetry()
+
+        log =
+          capture_integration_log(fn ->
+            ExUnit.CaptureLog.capture_log(fn ->
+              assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
+            end)
+          end)
+
+        assert count(log, @killed) == 1
+        refute Process.alive?(sdk)
+      end
+
+      test "reloads when OpenTelemetry does not stop in time", %{config: config} do
+        restart_appsignal(config)
+        freeze_opentelemetry()
+
+        log =
+          capture_integration_log(fn ->
+            ExUnit.CaptureLog.capture_log(fn ->
+              assert within_five_seconds(fn ->
+                       :ok = Appsignal.config_change([], [], [])
+                       Appsignal.Reloader.await()
+                     end) == {:ok, :ok}
+            end)
+          end)
+
+        assert count(log, @killed) == 1
+        refute log =~ "OpenTelemetry stopped"
+      end
+
       test "runs reloads requested back to back one after the other", %{config: config} do
         restart_appsignal(config)
         collector_config = Application.get_env(:appsignal, :config)
@@ -860,6 +906,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
           end)
 
         refute log =~ "OpenTelemetry stopped"
+        refute log =~ "OpenTelemetry did not stop"
         assert OpenTelemetry.mode() == :collector
         assert is_pid(sdk_supervisor()) and is_pid(keeper())
       end

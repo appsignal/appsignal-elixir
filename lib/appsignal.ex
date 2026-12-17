@@ -17,6 +17,7 @@ defmodule Appsignal do
 
   use Application
   alias Appsignal.Config
+  alias Appsignal.OpenTelemetry.Keeper
   @doc false
   def start(_type, _args) do
     import Supervisor.Spec, warn: false
@@ -85,8 +86,16 @@ defmodule Appsignal do
     end
   end
 
+  # The application master calls `prep_stop/1`, stops AppSignal's supervisor,
+  # then calls `stop/1`, all from the same process.
   @doc false
-  def stop(_state) do
+  def prep_stop(_state) do
+    Enum.map(Keeper.branches(), &Keeper.monitor/1)
+  end
+
+  @doc false
+  def stop(monitors) do
+    Enum.each(monitors, &Keeper.warn_if_killed/1)
     Appsignal.IntegrationLogger.debug("AppSignal stopping.")
   end
 

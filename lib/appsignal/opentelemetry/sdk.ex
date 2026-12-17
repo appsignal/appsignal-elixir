@@ -6,6 +6,7 @@ defmodule Appsignal.OpenTelemetry.SDK do
 
   @opentelemetry [:opentelemetry_app]
   @compile {:no_warn_undefined, Enum.reject(@opentelemetry, &Code.ensure_loaded?/1)}
+  @shutdown Application.compile_env(:appsignal, :appsignal_sdk_shutdown, 15_000)
 
   # The SDK stops with `:shutdown` when any of its children stops, which a
   # transient child leaves stopped without counting it as a restart, for the
@@ -17,7 +18,7 @@ defmodule Appsignal.OpenTelemetry.SDK do
       start: {__MODULE__, :start_link, []},
       type: :supervisor,
       restart: :transient,
-      shutdown: :infinity
+      shutdown: @shutdown
     }
   end
 
