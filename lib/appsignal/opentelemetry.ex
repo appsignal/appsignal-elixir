@@ -113,10 +113,15 @@ defmodule Appsignal.OpenTelemetry do
             config: %{
               exporter: {Exporter, {metric_exporter, attributes}},
               export_interval_ms: 60_000,
+              # The metrics SDK uses this mapping in place of its own, and
+              # exports a kind missing from it as cumulative.
               default_temporality_mapping: %{
-                observable_gauge: :temporality_delta,
+                counter: :temporality_delta,
+                observable_counter: :temporality_delta,
                 updown_counter: :temporality_delta,
-                histogram: :temporality_delta
+                observable_updowncounter: :temporality_delta,
+                histogram: :temporality_delta,
+                observable_gauge: :temporality_cumulative
               }
             }
           }

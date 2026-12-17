@@ -19,6 +19,124 @@ defmodule Appsignal.Metrics.OpenTelemetryTest do
     assert CollectorMode.metrics() == %{}
   end
 
+  test "reports a gauge only with the tags it was set with since the last export" do
+    CollectorMode.start()
+    Backend.set_gauge("gauge", 1.0, %{"host" => "a"})
+    Backend.set_gauge("gauge", 2.0, %{"host" => "b"})
+    assert %{"gauge" => {:gauge, _data} = first} = CollectorMode.metrics()
+    Backend.set_gauge("gauge", 3.0, %{"host" => "a"})
+    assert %{"gauge" => second} = CollectorMode.metrics()
+
+    assert Enum.sort(OTLP.points(first)) == [{1.0, %{"host" => "a"}}, {2.0, %{"host" => "b"}}]
+    assert OTLP.points(second) == [{3.0, %{"host" => "a"}}]
+  end
+
+  defp meter do
+    scope = :opentelemetry.instrumentation_scope("appsignal_test", "0.0.0", :undefined)
+    :otel_meter_provider.get_meter(scope)
+  end
+
+  test "exports the additions to an OpenTelemetry counter since the last export" do
+    CollectorMode.start()
+    meter = meter()
+    :otel_meter.create_counter(meter, :counter, %{})
+    :otel_counter.add(:otel_ctx.get_current(), meter, :counter, 2, %{})
+    assert %{"counter" => {:sum, first}} = CollectorMode.metrics()
+    :otel_counter.add(:otel_ctx.get_current(), meter, :counter, 2, %{})
+    assert %{"counter" => {:sum, second}} = CollectorMode.metrics()
+
+    assert %{aggregation_temporality: :AGGREGATION_TEMPORALITY_DELTA} = first
+    assert %{aggregation_temporality: :AGGREGATION_TEMPORALITY_DELTA} = second
+    assert OTLP.points({:sum, first}) == [{2, %{}}]
+    assert OTLP.points({:sum, second}) == [{2, %{}}]
+  end
+
+  test "exports the additions to an OpenTelemetry up-down counter since the last export" do
+    CollectorMode.start()
+    meter = meter()
+    :otel_meter.create_updown_counter(meter, :updown_counter, %{})
+    :otel_updown_counter.add(:otel_ctx.get_current(), meter, :updown_counter, 2, %{})
+    assert %{"updown_counter" => {:sum, first}} = CollectorMode.metrics()
+    :otel_updown_counter.add(:otel_ctx.get_current(), meter, :updown_counter, -3, %{})
+    assert %{"updown_counter" => {:sum, second}} = CollectorMode.metrics()
+
+    assert %{aggregation_temporality: :AGGREGATION_TEMPORALITY_DELTA} = first
+    assert %{aggregation_temporality: :AGGREGATION_TEMPORALITY_DELTA} = second
+    assert OTLP.points({:sum, first}) == [{2, %{}}]
+    assert OTLP.points({:sum, second}) == [{-3, %{}}]
+  end
+
+  test "exports the values recorded in an OpenTelemetry histogram since the last export" do
+    CollectorMode.start()
+    meter = meter()
+    :otel_meter.create_histogram(meter, :histogram, %{})
+    :otel_histogram.record(:otel_ctx.get_current(), meter, :histogram, 5, %{})
+    assert %{"histogram" => {:histogram, first}} = CollectorMode.metrics()
+    :otel_histogram.record(:otel_ctx.get_current(), meter, :histogram, 7, %{})
+    assert %{"histogram" => {:histogram, second}} = CollectorMode.metrics()
+
+    assert %{
+             aggregation_temporality: :AGGREGATION_TEMPORALITY_DELTA,
+             data_points: [%{count: 1, sum: 5}]
+           } = first
+
+    assert %{
+             aggregation_temporality: :AGGREGATION_TEMPORALITY_DELTA,
+             data_points: [%{count: 1, sum: 7}]
+           } = second
+  end
+
+  test "exports the change in an OpenTelemetry observable counter since the last export" do
+    CollectorMode.start()
+    total = start_supervised!({Agent, fn -> 3 end})
+    observe = fn total -> [{Agent.get(total, & &1), %{}}] end
+    :otel_meter.create_observable_counter(meter(), :observable_counter, observe, total, %{})
+    assert %{"observable_counter" => {:sum, first}} = CollectorMode.metrics()
+    Agent.update(total, &(&1 + 2))
+    assert %{"observable_counter" => {:sum, second}} = CollectorMode.metrics()
+
+    assert %{aggregation_temporality: :AGGREGATION_TEMPORALITY_DELTA} = first
+    assert %{aggregation_temporality: :AGGREGATION_TEMPORALITY_DELTA} = second
+    assert OTLP.points({:sum, first}) == [{3, %{}}]
+    assert OTLP.points({:sum, second}) == [{2, %{}}]
+  end
+
+  test "exports the change in an OpenTelemetry observable up-down counter since the last export" do
+    CollectorMode.start()
+    total = start_supervised!({Agent, fn -> 3 end})
+    observe = fn total -> [{Agent.get(total, & &1), %{}}] end
+
+    :otel_meter.create_observable_updowncounter(
+      meter(),
+      :observable_updown_counter,
+      observe,
+      total,
+      %{}
+    )
+
+    assert %{"observable_updown_counter" => {:sum, first}} = CollectorMode.metrics()
+    Agent.update(total, &(&1 - 5))
+    assert %{"observable_updown_counter" => {:sum, second}} = CollectorMode.metrics()
+
+    assert %{aggregation_temporality: :AGGREGATION_TEMPORALITY_DELTA} = first
+    assert %{aggregation_temporality: :AGGREGATION_TEMPORALITY_DELTA} = second
+    assert OTLP.points({:sum, first}) == [{3, %{}}]
+    assert OTLP.points({:sum, second}) == [{-5, %{}}]
+  end
+
+  test "exports the values an OpenTelemetry observable gauge observes at each export" do
+    CollectorMode.start()
+    value = start_supervised!({Agent, fn -> 3 end})
+    observe = fn value -> [{Agent.get(value, & &1), %{}}] end
+    :otel_meter.create_observable_gauge(meter(), :observable_gauge, observe, value, %{})
+    assert %{"observable_gauge" => {:gauge, _data} = first} = CollectorMode.metrics()
+    Agent.update(value, fn _value -> 1 end)
+    assert %{"observable_gauge" => second} = CollectorMode.metrics()
+
+    assert OTLP.points(first) == [{3, %{}}]
+    assert OTLP.points(second) == [{1, %{}}]
+  end
+
   test "replaces bytes that are not UTF-8 in tags" do
     CollectorMode.start()
     Backend.set_gauge("gauge", 1.0, %{<<"key", 0xFF>> => <<"value", 0xFF>>})
