@@ -5,6 +5,7 @@ defmodule Appsignal.Ecto do
   @span Application.compile_env(:appsignal, :appsignal_span, Appsignal.Span)
   @appsignal Application.compile_env(:appsignal, :appsignal, Appsignal)
   @attached {__MODULE__, :attached}
+  @registered {__MODULE__, :registered}
   import Appsignal.Utils, only: [module_name: 1, native_to_milliseconds: 1]
 
   # For each measurement Ecto emits, the tag combinations we want to fan out to.
@@ -24,28 +25,69 @@ defmodule Appsignal.Ecto do
   application's configuration.
   """
   def attach do
-    otp_app =
-      :appsignal
-      |> Application.get_env(:config, %{})
-      |> Map.get(:otp_app, nil)
+    events = wanted_events()
 
-    repos = repos(otp_app)
-    events = Enum.map(repos, &query_event(otp_app, &1))
-
-    for event <- :persistent_term.get(@attached, []) -- events do
+    for event <- attached() -- events do
       :telemetry.detach({__MODULE__, event})
     end
 
-    Enum.each(repos, &attach(otp_app, &1))
+    Enum.each(events, &attach_event/1)
     :persistent_term.put(@attached, events)
   end
 
   @doc """
   Attaches `Appsignal.Ecto` to the Ecto telemetry channel based on the passed
-  `otp_app` and `repo`.
+  `otp_app` and `repo`, for a repo that isn't in the `ecto_repos` config
+  option. Like the repos in that option, it's attached only while AppSignal is
+  active and `instrument_ecto` is on, including after a config reload.
   """
   def attach(otp_app, repo) do
+    registered = registered()
+
+    unless {otp_app, repo} in registered do
+      :persistent_term.put(@registered, [{otp_app, repo} | registered])
+    end
+
+    if Appsignal.Config.active?() and Appsignal.Config.instrument_ecto?() do
+      event = query_event(otp_app, repo)
+      :persistent_term.put(@attached, Enum.uniq([event | attached()]))
+      attach_event(event)
+    else
+      :ok
+    end
+  end
+
+  @doc """
+  Detaches `Appsignal.Ecto` from every Ecto telemetry channel it is attached
+  to. Repos attached with `attach/2` are attached again the next time
+  `attach/0` runs.
+  """
+  def detach do
+    events = attached()
+    :persistent_term.erase(@attached)
+
+    for event <- events do
+      :telemetry.detach({__MODULE__, event})
+    end
+  end
+
+  @doc """
+  Detaches `Appsignal.Ecto` from a repo attached with `attach/2`. A repo that
+  is also in the `ecto_repos` config option stays attached.
+  """
+  def detach(otp_app, repo) do
+    :persistent_term.put(@registered, List.delete(registered(), {otp_app, repo}))
     event = query_event(otp_app, repo)
+
+    unless event in wanted_events() do
+      :telemetry.detach({__MODULE__, event})
+      :persistent_term.put(@attached, List.delete(attached(), event))
+    end
+
+    :ok
+  end
+
+  defp attach_event(event) do
     detach = :telemetry.detach({__MODULE__, event})
     attach = :telemetry.attach({__MODULE__, event}, event, &__MODULE__.handle_event/4, :ok)
 
@@ -67,17 +109,22 @@ defmodule Appsignal.Ecto do
     end
   end
 
-  @doc """
-  Detaches `Appsignal.Ecto` from every Ecto telemetry channel it is attached
-  to.
-  """
-  def detach do
-    :persistent_term.erase(@attached)
+  defp wanted_events do
+    otp_app =
+      :appsignal
+      |> Application.get_env(:config, %{})
+      |> Map.get(:otp_app, nil)
 
-    for %{id: {__MODULE__, _event} = id} <- :telemetry.list_handlers([]) do
-      :telemetry.detach(id)
-    end
+    otp_app
+    |> repos()
+    |> Enum.map(&{otp_app, &1})
+    |> Kernel.++(registered())
+    |> Enum.map(fn {otp_app, repo} -> query_event(otp_app, repo) end)
+    |> Enum.uniq()
   end
+
+  defp attached, do: :persistent_term.get(@attached, [])
+  defp registered, do: :persistent_term.get(@registered, [])
 
   defp query_event(otp_app, repo), do: telemetry_prefix(otp_app, repo) ++ [:query]
 

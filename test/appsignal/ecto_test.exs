@@ -40,11 +40,47 @@ defmodule Appsignal.EctoTest do
 
   test "attach/0 leaves a repo attached with attach/2 attached" do
     :ok = Ecto.attach(:appsignal, Appsignal.Test.RepoOne)
-    on_exit(fn -> :telemetry.detach({Ecto, [:appsignal, :test, :repo_one, :query]}) end)
+    on_exit(fn -> Ecto.detach(:appsignal, Appsignal.Test.RepoOne) end)
 
     Ecto.attach()
 
     assert attached?([:appsignal, :test, :repo_one, :query])
+  end
+
+  test "attach/2 does not attach when AppSignal is not active" do
+    on_exit(fn -> Ecto.detach(:appsignal, Appsignal.Test.RepoOne) end)
+
+    with_config(%{active: false}, fn -> Ecto.attach(:appsignal, Appsignal.Test.RepoOne) end)
+
+    refute attached?([:appsignal, :test, :repo_one, :query])
+  end
+
+  test "attaches again to a repo attached with attach/2 when AppSignal is active again" do
+    on_exit(&Appsignal.configure_integrations/0)
+    :ok = Ecto.attach(:appsignal, Appsignal.Test.RepoOne)
+    on_exit(fn -> Ecto.detach(:appsignal, Appsignal.Test.RepoOne) end)
+
+    with_config(%{active: false}, &Appsignal.configure_integrations/0)
+    refute attached?([:appsignal, :test, :repo_one, :query])
+
+    Appsignal.configure_integrations()
+    assert attached?([:appsignal, :test, :repo_one, :query])
+  end
+
+  test "detach/2 detaches from a repo attached with attach/2" do
+    :ok = Ecto.attach(:appsignal, Appsignal.Test.RepoOne)
+    Ecto.detach(:appsignal, Appsignal.Test.RepoOne)
+    refute attached?([:appsignal, :test, :repo_one, :query])
+
+    Ecto.attach()
+    refute attached?([:appsignal, :test, :repo_one, :query])
+  end
+
+  test "detach/2 leaves a configured repo attached" do
+    :ok = Ecto.attach(:appsignal, Appsignal.Test.Repo)
+    Ecto.detach(:appsignal, Appsignal.Test.Repo)
+
+    assert attached?([:appsignal, :test, :repo, :query])
   end
 
   test "attach/2 attaches to events with custom prefixes" do
@@ -52,6 +88,8 @@ defmodule Appsignal.EctoTest do
     Ecto.attach(:appsignal, Appsignal.Test.Repo)
 
     assert attached?([:my_repo, :query])
+
+    Ecto.detach(:appsignal, Appsignal.Test.Repo)
 
     Application.delete_env(:appsignal, Appsignal.Test.Repo, telemetry_prefix: :my_repo)
   end
