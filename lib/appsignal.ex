@@ -31,13 +31,15 @@ defmodule Appsignal do
 
     configure_integrations()
 
+    # Finch stops after the check-in scheduler, which sends the check-ins it
+    # holds as it stops.
     children = [
       Appsignal.Reloader,
       {Appsignal.Tracer, []},
       {Appsignal.Monitor, []},
       {Appsignal.Probes, []},
-      {Appsignal.CheckIn.Scheduler, []},
-      {Appsignal.Transmitter, []}
+      {Appsignal.Transmitter, []},
+      {Appsignal.CheckIn.Scheduler, []}
     ]
 
     result = Supervisor.start_link(children, strategy: :one_for_one, name: Appsignal.Supervisor)
