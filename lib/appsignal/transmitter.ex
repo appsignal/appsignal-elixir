@@ -25,6 +25,8 @@ defmodule Appsignal.Transmitter do
     method
     |> http_client.build(url, headers, body)
     |> http_client.request(AppsignalFinch)
+  catch
+    kind, reason -> {:error, Exception.normalize(kind, reason, __STACKTRACE__)}
   end
 
   @doc false
