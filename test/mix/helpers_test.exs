@@ -250,6 +250,17 @@ defmodule Mix.Appsignal.HelperTest do
       assert is_binary(transport_opts[:cacertfile])
       refute Keyword.has_key?(conn_opts, :ssl_options)
     end
+
+    @tag :skip_env_test_no_nif
+    test "uses APPSIGNAL_CA_FILE_PATH for the download connection", %{fake_finch: fake_finch} do
+      with_env(%{"APPSIGNAL_CA_FILE_PATH" => "/custom/cacert.pem"}, fn ->
+        Mix.Appsignal.Helper.install()
+      end)
+
+      start_opts = FakeFinchDownload.get(fake_finch, :last_start_opts)
+      assert %{default: [conn_opts: conn_opts]} = start_opts[:pools]
+      assert conn_opts[:transport_opts][:cacertfile] == "/custom/cacert.pem"
+    end
   end
 
   describe "install/0 when download HTTP request fails" do
