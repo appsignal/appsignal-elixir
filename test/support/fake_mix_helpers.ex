@@ -70,22 +70,12 @@ defmodule FakeFinchDownload do
 end
 
 defmodule FakeExtractor do
-  use TestAgent, %{result: :ok}
+  use TestAgent, %{result: :ok, last_archive: nil}
 
-  def extract(_filename, _dir), do: get(__MODULE__, :result)
-end
-
-defmodule FakeDownloadCache do
-  use TestAgent, %{exists: false, body: ""}
-
-  def exists?(_path), do: get(__MODULE__, :exists)
-
-  def write(_path, body) do
-    update(__MODULE__, :body, body)
-    :ok
+  def extract(archive, _dir) do
+    update(__MODULE__, :last_archive, archive)
+    get(__MODULE__, :result)
   end
-
-  def read!(_path), do: get(__MODULE__, :body)
 end
 
 defmodule FakeExtensionDir do
