@@ -81,13 +81,29 @@ defmodule Appsignal.TransmitterTest do
   describe "request/4" do
     setup do
       Application.delete_env(:appsignal, :http_client)
-      on_exit(fn -> Supervisor.restart_child(Appsignal.Supervisor, AppsignalFinch) end)
+
+      on_exit(fn ->
+        Supervisor.terminate_child(Appsignal.Supervisor, AppsignalFinch)
+        Supervisor.restart_child(Appsignal.Supervisor, AppsignalFinch)
+      end)
     end
 
     test "returns an error when AppSignal's Finch is not running" do
       :ok = Supervisor.terminate_child(Appsignal.Supervisor, AppsignalFinch)
 
       assert {:error, %ArgumentError{}} = Transmitter.request(:post, "https://example.com")
+    end
+
+    test "connects to a plain HTTP logging endpoint" do
+      endpoint = "http://127.0.0.1:#{unused_port()}"
+
+      with_config(%{logging_endpoint: endpoint}, fn ->
+        :ok = Supervisor.terminate_child(Appsignal.Supervisor, AppsignalFinch)
+        {:ok, _} = Supervisor.restart_child(Appsignal.Supervisor, AppsignalFinch)
+
+        assert {:error, %{reason: :econnrefused}} =
+                 Transmitter.request(:post, "#{endpoint}/check_ins/json")
+      end)
     end
   end
 
@@ -130,5 +146,12 @@ defmodule Appsignal.TransmitterTest do
                  "[WARNING] Ignoring non-existing or unreadable ca_file_path (#{path}): :enoent"
       end)
     end
+  end
+
+  defp unused_port do
+    {:ok, socket} = :gen_tcp.listen(0, [])
+    {:ok, port} = :inet.port(socket)
+    :ok = :gen_tcp.close(socket)
+    port
   end
 end

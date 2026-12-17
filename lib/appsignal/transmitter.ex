@@ -17,6 +17,17 @@ defmodule Appsignal.Transmitter do
     end
   end
 
+  @doc false
+  def child_spec(_opts) do
+    %{id: AppsignalFinch, start: {__MODULE__, :start_link, []}}
+  end
+
+  @doc false
+  def start_link do
+    endpoint = Appsignal.Config.config()[:logging_endpoint]
+    Finch.start_link(name: AppsignalFinch, pools: %{default: pool_options(endpoint)})
+  end
+
   def request(method, url, headers \\ [], body \\ "") do
     http_client = Application.get_env(:appsignal, :http_client, Finch)
 
