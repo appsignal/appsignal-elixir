@@ -23,9 +23,6 @@ defmodule Appsignal.Metrics.OpenTelemetry do
   @gauges __MODULE__.Gauges
   @conflicts __MODULE__.Conflicts
 
-  # The instrument name syntax of OpenTelemetry. The SDK takes names as atoms.
-  @instrument_name ~r/\A[A-Za-z][A-Za-z0-9_.\/-]{0,254}\z/
-
   # The `instrument` record of otel_metrics.hrl in
   # opentelemetry_api_experimental, which is optional, so it cannot be
   # extracted when this compiles.
@@ -83,35 +80,29 @@ defmodule Appsignal.Metrics.OpenTelemetry do
 
   # The meter provider and the gauge table are gone while OpenTelemetry
   # restarts, and once it stops, which can happen between choosing this
-  # backend and recording a measurement.
+  # backend and recording a measurement. The SDK takes instrument names as
+  # atoms, which cannot be longer than 255 characters or hold bytes that are
+  # not UTF-8.
   defp measure(kind, name, tags, record) do
     with true <- Config.active?(),
          {_module, _meter} = meter <- :persistent_term.get(@meter, nil),
-         {:ok, name} <- instrument(meter, kind, name) do
+         {:ok, name} <- instrument(meter, kind, String.to_atom(name)) do
       record.(meter, name, Attributes.tags(tags))
     end
 
     :ok
   rescue
-    ArgumentError -> :ok
+    _error in [ArgumentError, SystemLimitError] -> :ok
   catch
     :exit, _reason -> :ok
   end
 
-  defp instrument(meter, kind, name) when is_binary(name) do
-    if name =~ @instrument_name do
-      name = String.to_atom(name)
-
-      case :otel_meter.lookup_instrument(meter, name) do
-        :undefined -> create(meter, kind, name)
-        instrument -> kind(instrument, kind, name)
-      end
-    else
-      :error
+  defp instrument(meter, kind, name) do
+    case :otel_meter.lookup_instrument(meter, name) do
+      :undefined -> create(meter, kind, name)
+      instrument -> kind(instrument, kind, name)
     end
   end
-
-  defp instrument(_meter, _kind, _name), do: :error
 
   # The meter provider ignores an instrument with a name it already has, which
   # another process can create between the lookup and this.

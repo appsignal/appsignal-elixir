@@ -22,6 +22,10 @@ defmodule Appsignal do
   def start(_type, _args) do
     import Supervisor.Spec, warn: false
 
+    # An ETS table lives as long as the process that created it, and the
+    # process that runs this callback lives as long as the application.
+    Appsignal.Metrics.new()
+
     initialize()
     configure_integrations()
 
@@ -174,7 +178,10 @@ defmodule Appsignal do
   end
 
   def set_gauge(key, value, %{} = tags) when is_float(value) do
-    Appsignal.Metrics.backend().set_gauge(key, value, tags)
+    case Appsignal.Metrics.name(key) do
+      {:ok, key} -> Appsignal.Metrics.backend().set_gauge(key, value, tags)
+      :error -> :ok
+    end
   end
 
   @doc """
@@ -184,7 +191,10 @@ defmodule Appsignal do
   def increment_counter(key, count \\ 1, tags \\ %{})
 
   def increment_counter(key, count, %{} = tags) when is_number(count) do
-    Appsignal.Metrics.backend().increment_counter(key, count + 0.0, tags)
+    case Appsignal.Metrics.name(key) do
+      {:ok, key} -> Appsignal.Metrics.backend().increment_counter(key, count + 0.0, tags)
+      :error -> :ok
+    end
   end
 
   @doc """
@@ -200,7 +210,10 @@ defmodule Appsignal do
   end
 
   def add_distribution_value(key, value, %{} = tags) when is_float(value) do
-    Appsignal.Metrics.backend().add_distribution_value(key, value, tags)
+    case Appsignal.Metrics.name(key) do
+      {:ok, key} -> Appsignal.Metrics.backend().add_distribution_value(key, value, tags)
+      :error -> :ok
+    end
   end
 
   defdelegate instrument(fun), to: Appsignal.Instrumentation

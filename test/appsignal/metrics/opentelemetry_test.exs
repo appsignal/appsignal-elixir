@@ -28,6 +28,24 @@ defmodule Appsignal.Metrics.OpenTelemetryTest do
     assert OTLP.points(gauge) == [{1.0, %{"key�" => "value�"}}]
   end
 
+  test "records a metric with a name outside OpenTelemetry's instrument name syntax" do
+    CollectorMode.start()
+
+    ExUnit.CaptureLog.capture_log(fn ->
+      assert Backend.increment_counter("1 metric", 1.0, %{}) == :ok
+    end)
+
+    assert OTLP.points(CollectorMode.metrics()["1 metric"]) == [{1.0, %{}}]
+  end
+
+  test "ignores a metric name that is too long or not UTF-8" do
+    CollectorMode.start()
+
+    assert Backend.increment_counter(String.duplicate("a", 256), 1.0, %{}) == :ok
+    assert Backend.set_gauge(<<"gauge", 0xFF>>, 1.0, %{}) == :ok
+    assert CollectorMode.metrics() == %{}
+  end
+
   test "ignores a metric name used for another kind of metric, and warns once" do
     CollectorMode.start()
 

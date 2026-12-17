@@ -12,6 +12,7 @@ defmodule AppsignalTest do
     {:ok, _} = start_supervised(Appsignal.Test.Span)
     {:ok, _} = start_supervised(Appsignal.Test.Monitor)
     {:ok, _} = start_supervised(FakeIO)
+    :ets.delete_all_objects(Appsignal.Metrics.Warned)
 
     fake_installation_report = start_supervised!(FakeInstallationReport)
 
@@ -258,30 +259,119 @@ defmodule AppsignalTest do
     end
   end
 
-  describe "metrics with a name OpenTelemetry rejects" do
-    defp send_metrics_with_rejected_name do
-      assert Appsignal.set_gauge("a metric", 1) == :ok
-      assert Appsignal.increment_counter("a metric") == :ok
-      assert Appsignal.add_distribution_value("a metric", 1) == :ok
+  describe "metrics with a name outside AppSignal's naming rules" do
+    defp send_metrics_named(name) do
+      capture_integration_log(fn ->
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert Appsignal.increment_counter(name) == :ok
+          assert Appsignal.increment_counter(name) == :ok
+        end)
+      end)
+    end
+
+    defp assert_warned_once(log, name) do
+      warning =
+        "[WARNING] The metric name #{inspect(name)} does not follow AppSignal's metric " <>
+          "naming rules, and may not be stored. Metric names are up to 240 lowercase " <>
+          "letters, digits, dots and underscores, starting with a letter. See " <>
+          "https://docs.appsignal.com/metrics/custom.html#metric-naming"
+
+      assert log =~ warning
+      assert length(String.split(log, "The metric name #{inspect(name)}")) == 2
     end
 
     test "in agent mode" do
       AgentMode.start()
-      send_metrics_with_rejected_name()
+      log = send_metrics_named("Agent Counter")
+
+      assert_warned_once(log, "Agent Counter")
 
       assert [
-               {:set_gauge, "a metric", 1.0, _},
-               {:increment_counter, "a metric", 1.0, _},
-               {:add_distribution_value, "a metric", 1.0, _}
-             ] = Test.Nif.metrics("a metric")
+               {:increment_counter, "Agent Counter", 1.0, _},
+               {:increment_counter, "Agent Counter", 1.0, _}
+             ] = Test.Nif.metrics("Agent Counter")
     end
 
     @tag mode: :collector
     test "in collector mode" do
       CollectorMode.start()
-      send_metrics_with_rejected_name()
+      log = send_metrics_named("Collector Counter")
 
-      refute Map.has_key?(CollectorMode.metrics(), "a metric")
+      assert_warned_once(log, "Collector Counter")
+      assert OTLP.points(CollectorMode.metrics()["Collector Counter"]) == [{2.0, %{}}]
+    end
+  end
+
+  describe "metrics with a name given as iodata" do
+    defp send_metrics_named_as_iodata do
+      log =
+        capture_integration_log(fn ->
+          assert Appsignal.increment_counter(~c"charlist_counter") == :ok
+          assert Appsignal.increment_counter(["iodata", ~c"_", "counter"]) == :ok
+        end)
+
+      refute log =~ "The metric name"
+    end
+
+    test "in agent mode" do
+      AgentMode.start()
+      send_metrics_named_as_iodata()
+
+      assert [{:increment_counter, "charlist_counter", 1.0, _}] =
+               Test.Nif.metrics("charlist_counter")
+
+      assert [{:increment_counter, "iodata_counter", 1.0, _}] =
+               Test.Nif.metrics("iodata_counter")
+    end
+
+    @tag mode: :collector
+    test "in collector mode" do
+      CollectorMode.start()
+      send_metrics_named_as_iodata()
+
+      assert %{"charlist_counter" => charlist, "iodata_counter" => iodata} =
+               CollectorMode.metrics()
+
+      assert OTLP.points(charlist) == [{1.0, %{}}]
+      assert OTLP.points(iodata) == [{1.0, %{}}]
+    end
+  end
+
+  describe "metrics with a name that is not a string" do
+    defp send_metrics_not_named_by_a_string do
+      log =
+        capture_integration_log(fn ->
+          assert Appsignal.set_gauge(:atom_gauge, 1) == :ok
+          assert Appsignal.set_gauge(:atom_gauge, 1) == :ok
+          assert Appsignal.increment_counter([:not_iodata]) == :ok
+          assert Appsignal.add_distribution_value(nil, 1) == :ok
+        end)
+
+      assert log =~
+               "[WARNING] The metric name :atom_gauge is not a string, so AppSignal drops " <>
+                 "its values."
+
+      assert length(String.split(log, "The metric name :atom_gauge")) == 2
+      assert log =~ "The metric name [:not_iodata] is not a string"
+      assert log =~ "The metric name nil is not a string"
+    end
+
+    test "in agent mode" do
+      AgentMode.start()
+      send_metrics_not_named_by_a_string()
+
+      assert Test.Nif.metrics(:atom_gauge) == []
+      assert Test.Nif.metrics([:not_iodata]) == []
+      assert Test.Nif.metrics(nil) == []
+    end
+
+    @tag mode: :collector
+    test "in collector mode" do
+      CollectorMode.start()
+      send_metrics_not_named_by_a_string()
+
+      metrics = CollectorMode.metrics()
+      refute Enum.any?(["atom_gauge", "not_iodata", "nil", ""], &Map.has_key?(metrics, &1))
     end
   end
 
