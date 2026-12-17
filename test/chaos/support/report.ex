@@ -119,6 +119,20 @@ defmodule AppsignalTest.Chaos.Report do
   """
   def broken(%{"error" => error}) when is_binary(error), do: []
 
+  def broken(%{"boot_failed" => true} = result) do
+    reports = Enum.map_join(result["supervisor_reports"] || [], " / ", & &1["line"])
+
+    [
+      %{
+        promise: 1,
+        harm: 100,
+        what:
+          "AppSignal failed to start, so a release does not boot: " <>
+            String.slice(reports, 0, 300)
+      }
+    ]
+  end
+
   def broken(result) do
     Enum.reject(
       [
@@ -337,7 +351,8 @@ defmodule AppsignalTest.Chaos.Report do
       agent_section(agent),
       tree_section(trees),
       sweep_section(results),
-      scenario_section(results),
+      scenario_section(results, "scenario", "Scenarios"),
+      scenario_section(results, "finch", "AppSignal's Finch"),
       cost_section(results),
       properties_section(properties),
       observations_section(results),
@@ -355,7 +370,8 @@ defmodule AppsignalTest.Chaos.Report do
   defp group_order("release"), do: 0
   defp group_order("sweep"), do: 1
   defp group_order("scenario"), do: 2
-  defp group_order(_storm), do: 3
+  defp group_order("finch"), do: 3
+  defp group_order(_storm), do: 4
 
   defp header(results) do
     versions =
@@ -619,8 +635,8 @@ defmodule AppsignalTest.Chaos.Report do
     end
   end
 
-  defp scenario_section(results) do
-    scenarios = Enum.filter(results, &(group(&1) == "scenario"))
+  defp scenario_section(results, group, title) do
+    scenarios = Enum.filter(results, &(group(&1) == group))
 
     if scenarios == [] do
       ""
@@ -631,9 +647,9 @@ defmodule AppsignalTest.Chaos.Report do
         end
 
       """
-      ## Scenarios
+      ## #{title}
 
-      #{table(["Scenario", "OTP", "Outcome", "Impact on the application"], rows)}
+      #{table(["Case", "OTP", "Outcome", "Impact on the application"], rows)}
       """
       |> String.trim_trailing()
     end
@@ -807,6 +823,8 @@ defmodule AppsignalTest.Chaos.Report do
   @doc "What happened in a case, in technical terms."
   def outcome(%{"error" => error}) when is_binary(error), do: "harness error"
 
+  def outcome(%{"boot_failed" => true}), do: "AppSignal failed to start"
+
   def outcome(result) do
     before = result["pids_before"] || %{}
     later = result["pids_after"] || %{}
@@ -881,6 +899,10 @@ defmodule AppsignalTest.Chaos.Report do
 
   @doc "What a case means for the application, in plain words."
   def impact(%{"error" => error}) when is_binary(error), do: "Unknown: the harness failed."
+
+  def impact(%{"boot_failed" => true}) do
+    "AppSignal does not start, and neither does the application's release."
+  end
 
   def impact(%{"node_alive" => false}) do
     "AppSignal gives up, and takes the node down with it: the application stops."

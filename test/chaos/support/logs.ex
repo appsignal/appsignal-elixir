@@ -34,6 +34,24 @@ defmodule AppsignalTest.Chaos.Logs do
     end
   end
 
+  @doc """
+  The first 40 lines of the log file at `path` that match `pattern`, as
+  `%{ms:, line:}`, with the line cut at 300 characters.
+  """
+  def matching(path, pattern) do
+    lines =
+      case File.read(path) do
+        {:ok, contents} -> String.split(contents, "\n", trim: true)
+        {:error, _reason} -> []
+      end
+
+    lines
+    |> Enum.map(&split/1)
+    |> Enum.filter(fn {_ms, text} -> text =~ pattern end)
+    |> Enum.take(40)
+    |> Enum.map(fn {ms, text} -> %{ms: ms, line: String.slice(text, 0, 300)} end)
+  end
+
   defp split(line) do
     case Integer.parse(line) do
       {ms, " " <> text} -> {ms, text}

@@ -6,8 +6,11 @@ defmodule AppsignalTest.Chaos.Case do
 
   A case is a map with an `:id`, a `:fault`, a `:mode` (`"collector"` or
   `"agent"`), an optional `:target` (a process from `AppsignalTest.Chaos.Tree`)
-  and an optional `:scale`, which overrides the run's. A fault's `:kind` is one
-  of:
+  an optional `:scale`, which overrides the run's, an optional `:finch`
+  (`"http"` to send the load's requests through AppSignal's Finch to the
+  collector too, `"https"` to send them to a port that refuses connections) and an optional
+  `:keylog` (`"writable"` or `"missing"`, to set `SSLKEYLOGFILE` to a file in
+  a directory that exists or not). A fault's `:kind` is one of:
 
     * `"kill"`, `"exit"` (an abnormal reason other than `:kill`), `"message"`
       (a message the process does not expect), `"kill_loop"`
@@ -21,6 +24,13 @@ defmodule AppsignalTest.Chaos.Case do
     * `"reload"`, which reloads AppSignal's configuration;
     * `"idle"`, which injects nothing for `:duration_ms`, to compare with;
     * `"sequence"`, which injects each of its `:steps` in turn;
+    * `"exhaust"`, which kills the process at `:path` each time it was
+      replaced until the supervisor at `:until` gives up, `:episodes` times,
+      `:gap_ms` apart;
+    * `"pool_crashes"`, which sends a request through AppSignal's Finch and
+      kills every worker under `:path`, every `:interval_ms` for
+      `:duration_ms`;
+    * `"remove_keylog"`, which removes the directory of `SSLKEYLOGFILE`;
     * `"during"`, which starts the fault `:inner` and, once it took effect,
       does `:then`: `"stop"`, `"reload"` or `%{kill: path}`;
     * `"stop_mid_restart"`, which holds the application controller, stops
@@ -56,17 +66,21 @@ defmodule AppsignalTest.Chaos.Case do
           :recovery_ms,
           :stop_ms
         ]),
-      otp: System.otp_release(),
+      otp: AppsignalTest.Chaos.otp(),
       elixir: System.version()
     }
 
     result =
       try do
-        {peer, ref, mode} = Peer.start(env(spec, collector), log: log, scale: scale)
+        boot = [log: log, scale: scale, finch_url: finch_url(spec, collector)]
+        {peer, ref, mode} = Peer.start(env(spec, collector, opts), boot)
 
         try do
           ctx = %{peer: peer, ref: ref, collector: collector, opts: opts}
-          Map.put(observe(spec, ctx, result), :booted_mode, mode)
+
+          result
+          |> Map.put(:booted_mode, if(is_atom(mode), do: mode, else: inspect(mode)))
+          |> then(&if(is_atom(mode), do: observe(spec, ctx, &1), else: boot_failed(&1, ctx)))
         after
           Peer.stop(peer)
         end
@@ -80,20 +94,48 @@ defmodule AppsignalTest.Chaos.Case do
 
     result
     |> Map.put(:logs, Logs.summarize(log, since(result[:log_since])))
+    |> Map.put(:supervisor_reports, Logs.matching(log, ~r/of Supervisor Appsignal.Supervisor /))
     |> Map.put(:duration_ms, System.monotonic_time(:millisecond) - started)
   end
 
   defp since(ms) when is_integer(ms), do: ms
   defp since(_unknown), do: 0
 
-  defp env(%{mode: "agent"}, _collector), do: %{}
+  defp boot_failed(result, ctx) do
+    Map.merge(result, %{
+      boot_failed: true,
+      node_alive: Peer.alive?(ctx.peer),
+      node_down: unless(Peer.alive?(ctx.peer), do: down_reason(ctx))
+    })
+  end
 
-  defp env(%{mode: "collector"}, collector) do
+  defp finch_url(%{finch: "http"}, collector), do: Collector.url(collector) <> "/finch"
+  defp finch_url(%{finch: "https"}, _collector), do: Collector.refused_url("https") <> "/finch"
+  defp finch_url(_spec, _collector), do: nil
+
+  defp env(spec, collector, opts) do
+    spec
+    |> mode_env(collector)
+    |> Map.merge(keylog_env(spec, opts))
+  end
+
+  defp mode_env(%{mode: "agent"}, _collector), do: %{}
+
+  defp mode_env(%{mode: "collector"}, collector) do
     %{
       "APPSIGNAL_COLLECTOR_ENDPOINT" => Collector.url(collector),
       "OTEL_BSP_SCHEDULE_DELAY_MILLIS" => "200"
     }
   end
+
+  defp keylog_env(%{keylog: keylog} = spec, opts) do
+    dir = Path.expand(Path.join([opts.out, "keylog", slug(spec.id)]))
+    File.rm_rf!(dir)
+    if keylog == "writable", do: File.mkdir_p!(dir)
+    %{"SSLKEYLOGFILE" => Path.join(dir, "keys.log")}
+  end
+
+  defp keylog_env(_spec, _opts), do: %{}
 
   defp observe(spec, ctx, result) do
     collector? = spec.mode == "collector"
@@ -190,7 +232,10 @@ defmodule AppsignalTest.Chaos.Case do
              "suspend",
              "freeze",
              "kill_n",
-             "restart_cycles"
+             "restart_cycles",
+             "exhaust",
+             "pool_crashes",
+             "remove_keylog"
            ] do
     :ok = call(ctx, :start_fault, [process_fault(fault, target, opts)])
     %{result: await_fault(ctx, opts)}

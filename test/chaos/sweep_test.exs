@@ -10,17 +10,23 @@ defmodule AppsignalTest.Chaos.SweepTest do
   test "records what every fault in the sweep does" do
     opts = Chaos.options()
     File.mkdir_p!(opts.out)
-    otp = System.otp_release()
 
     processes = processes()
 
     File.write!(
-      Path.join(opts.out, "tree-otp#{otp}.json"),
+      Path.join(opts.out, "tree-otp#{Chaos.otp_slug()}.json"),
       Jason.encode!(processes, pretty: true)
     )
 
-    results = Path.join(opts.out, "results-otp#{otp}.jsonl")
-    cases = only(Cases.sweep(processes) ++ Cases.scenarios(processes), opts.only)
+    results =
+      Path.join(opts.out, "results-otp#{Chaos.otp_slug()}.jsonl")
+
+    cases =
+      only(
+        Cases.sweep(processes) ++ Cases.scenarios(processes) ++ Cases.finch(processes),
+        opts.only
+      )
+
     storm = only(Cases.storm(), opts.only)
     total = length(cases) + length(storm)
     IO.puts("Running #{total} chaos cases, #{opts.concurrency} at a time.")

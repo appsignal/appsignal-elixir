@@ -159,6 +159,69 @@ defmodule AppsignalTest.Chaos.Cases do
   defp repeat(times, fun), do: Enum.map(1..times, fun)
 
   @doc """
+  The cases that break AppSignal's Finch, which sends check-ins in both modes:
+  killed from outside, giving up after its own children crash, losing pools,
+  and failing to start again. The load sends requests through it throughout,
+  over TLS to a port that refuses them unless the case says otherwise.
+  """
+  def finch(processes) do
+    finch = path(processes, "AppsignalFinch.Supervisor")
+    manager = path(processes, "AppsignalFinch.PoolManager")
+    registry = path(processes, "AppsignalFinch")
+    pools = path(processes, "AppsignalFinch.PoolSupervisor")
+    gives_up = &%{kind: "exhaust", path: manager, until: finch, episodes: &1, gap_ms: &2}
+
+    [
+      repeat(5, fn n ->
+        finch("Finch: its supervisor killed, run #{n} of 5", %{kind: "kill", path: finch})
+      end),
+      repeat(10, fn n ->
+        finch("Finch: its registry killed, run #{n} of 10", %{kind: "kill", path: registry})
+      end),
+      for times <- 1..4 do
+        finch(
+          "Finch: gives up #{times} times in a row as its pool manager crashes",
+          gives_up.(times, 0)
+        )
+      end,
+      finch(
+        "Finch: gives up 4 times, 2 s apart, as its pool manager crashes",
+        gives_up.(4, 2_000)
+      ),
+      finch("Finch: its pools crash every 100 ms for 30 s", %{
+        kind: "pool_crashes",
+        path: pools,
+        duration_ms: 30_000
+      }),
+      finch(
+        "Finch: boots with SSLKEYLOGFILE in a missing directory",
+        %{kind: "idle", duration_ms: 0},
+        keylog: "missing"
+      ),
+      finch(
+        "Finch: gives up once after the directory of SSLKEYLOGFILE was removed",
+        %{kind: "sequence", steps: [%{kind: "remove_keylog"}, gives_up.(1, 0)]},
+        keylog: "writable"
+      ),
+      finch("Finch: sends to a plain HTTP URL", %{kind: "idle", duration_ms: 1_000},
+        finch: "http"
+      ),
+      finch("agent mode: Finch: its supervisor killed", %{kind: "kill", path: finch},
+        mode: "agent"
+      ),
+      finch("agent mode: Finch: gives up 4 times in a row", gives_up.(4, 0), mode: "agent")
+    ]
+    |> List.flatten()
+  end
+
+  defp finch(id, fault, opts \\ []) do
+    id
+    |> scenario(fault, Keyword.put(opts, :group, "finch"))
+    |> Map.put(:finch, Keyword.get(opts, :finch, "https"))
+    |> Map.merge(Map.new(Keyword.take(opts, [:keylog])))
+  end
+
+  @doc """
   The cases that measure what restarts cost, with the keeper waiting as long
   as in production, to run one at a time: OpenTelemetry killed every 100
   milliseconds for 30 seconds, and 30 seconds without a fault to compare with.

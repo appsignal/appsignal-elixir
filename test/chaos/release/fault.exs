@@ -1,17 +1,37 @@
 # Evaluated in the release test/release builds, once it has booted, by
 # test/chaos/release_test.exs. Kills the process CHAOS_TARGET names (keeper,
-# sdk or opentelemetry) CHAOS_TIMES times, each time once its supervisor
-# replaced it, or every 100 ms for CHAOS_LOOP_MS milliseconds, and prints what
-# it did on lines starting with "chaos:".
+# sdk, opentelemetry or finch; none kills nothing) CHAOS_TIMES times, each
+# time once its supervisor replaced it, or every 100 ms for CHAOS_LOOP_MS
+# milliseconds, and prints what it did on lines starting with "chaos:". With
+# CHAOS_CHECKIN_MS set, it sends a cron check-in that often meanwhile, and
+# with CHAOS_DELAY_MS set, it waits that long before the first kill.
 path =
   case System.fetch_env!("CHAOS_TARGET") do
     "keeper" -> [Appsignal.OpenTelemetry.Keeper]
     "sdk" -> [Appsignal.OpenTelemetry.SDK]
     "opentelemetry" -> [Appsignal.OpenTelemetry.SDK, :opentelemetry]
+    "finch" -> [AppsignalFinch]
+    "none" -> nil
   end
 
+case System.get_env("CHAOS_CHECKIN_MS") do
+  nil ->
+    :ok
+
+  every ->
+    spawn(fn ->
+      Stream.repeatedly(fn ->
+        Appsignal.CheckIn.cron("chaos")
+        Process.sleep(String.to_integer(every))
+      end)
+      |> Stream.run()
+    end)
+end
+
+Process.sleep(String.to_integer(System.get_env("CHAOS_DELAY_MS", "0")))
+
 find = fn ->
-  Enum.reduce_while(path, Appsignal.Supervisor, fn id, supervisor ->
+  Enum.reduce_while(path || [:none], Appsignal.Supervisor, fn id, supervisor ->
     children =
       try do
         Supervisor.which_children(supervisor)

@@ -3,7 +3,9 @@ defmodule AppsignalTest.Chaos.Load do
   Light, continuous load in the VM a chaos case boots, as an application's
   requests would put on AppSignal: every tick, a new process ends a span
   through the OpenTelemetry API, named `load <n>` with a rising `n`, records a
-  span through `Appsignal.instrument/2` and increments a custom metric.
+  span through `Appsignal.instrument/2` and increments a custom metric. With
+  `:finch_url` set in the `:appsignal_chaos` application environment, it also
+  sends a request there through `Appsignal.Transmitter`, as check-ins do.
 
   It records how many of those calls raised or exited, which an application
   would see as failed requests, and how long the slowest took, which it would
@@ -39,13 +41,22 @@ defmodule AppsignalTest.Chaos.Load do
         :otel_span.end_span(:otel_tracer.start_span(tracer, "load #{seq}", %{}))
         Appsignal.instrument("load", fn -> :ok end)
         Appsignal.increment_counter("chaos_load", 1)
-        :ok
+        transmit(Application.get_env(:appsignal_chaos, :finch_url))
       catch
         kind, reason -> {:error, "#{kind}: #{reason |> inspect() |> String.slice(0, 300)}"}
       end
 
     us = System.convert_time_unit(System.monotonic_time() - started, :native, :microsecond)
     send(load, {:done, self(), us, result})
+  end
+
+  defp transmit(nil), do: :ok
+
+  defp transmit(url) do
+    case Appsignal.Transmitter.request(:post, url) do
+      {:ok, _response} -> :ok
+      {:error, error} -> {:returned, error |> inspect() |> String.slice(0, 200)}
+    end
   end
 
   @impl true
@@ -59,6 +70,8 @@ defmodule AppsignalTest.Chaos.Load do
        calls: 0,
        errors: 0,
        error_samples: [],
+       returned_errors: 0,
+       returned_samples: [],
        max_latency_us: 0
      }}
   end
@@ -78,7 +91,15 @@ defmodule AppsignalTest.Chaos.Load do
   def handle_call(:stats, _from, state) do
     stats =
       state
-      |> Map.take([:seq, :calls, :errors, :error_samples, :max_latency_us])
+      |> Map.take([
+        :seq,
+        :calls,
+        :errors,
+        :error_samples,
+        :returned_errors,
+        :returned_samples,
+        :max_latency_us
+      ])
       |> Map.put(:inflight, map_size(state.inflight))
       |> Map.put(:oldest_inflight_ms, oldest(state.inflight))
 
@@ -118,6 +139,12 @@ defmodule AppsignalTest.Chaos.Load do
       {:error, error} ->
         samples = Enum.take(Enum.uniq([error | state.error_samples]), 5)
         {:noreply, %{state | errors: state.errors + 1, error_samples: samples}}
+
+      {:returned, error} ->
+        samples = Enum.take(Enum.uniq([error | state.returned_samples]), 5)
+
+        {:noreply,
+         %{state | returned_errors: state.returned_errors + 1, returned_samples: samples}}
     end
   end
 

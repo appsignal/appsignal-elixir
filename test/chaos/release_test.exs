@@ -22,30 +22,62 @@ defmodule AppsignalTest.Chaos.ReleaseTest do
      %{"CHAOS_TARGET" => "sdk", "CHAOS_LOOP_MS" => "30000"}},
     {"keeper killed every 100 ms for 30 s",
      %{"CHAOS_TARGET" => "keeper", "CHAOS_LOOP_MS" => "30000"}},
+    {"check-ins every 200 ms for 20 s to a plain HTTP logging endpoint",
+     %{"CHAOS_TARGET" => "none", "CHAOS_LOOP_MS" => "20000", "CHAOS_CHECKIN_MS" => "200"}, :http},
+    {"check-ins every 2 s for 30 s to a plain HTTP logging endpoint",
+     %{"CHAOS_TARGET" => "none", "CHAOS_LOOP_MS" => "30000", "CHAOS_CHECKIN_MS" => "2000"},
+     :http},
+    {"check-ins every 200 ms for 20 s to an HTTPS logging endpoint that refuses connections",
+     %{"CHAOS_TARGET" => "none", "CHAOS_LOOP_MS" => "20000", "CHAOS_CHECKIN_MS" => "200"},
+     :https},
     {"OpenTelemetry killed every 100 ms for 30 s",
      %{"CHAOS_TARGET" => "opentelemetry", "CHAOS_LOOP_MS" => "30000"}}
   ]
+
+  @finch Enum.map(
+           1..5,
+           &{"Finch supervisor killed once, run #{&1} of 5",
+            %{"CHAOS_TARGET" => "finch", "CHAOS_TIMES" => "1"}}
+         ) ++
+           Enum.map(
+             1..5,
+             &{"Finch supervisor killed once after a check-in, run #{&1} of 5",
+              %{
+                "CHAOS_TARGET" => "finch",
+                "CHAOS_TIMES" => "1",
+                "CHAOS_CHECKIN_MS" => "600000",
+                "CHAOS_DELAY_MS" => "1000"
+              }, :https}
+           )
 
   test "records which faults stop a release's node" do
     opts = Chaos.options()
     File.mkdir_p!(opts.out)
     path = Release.build()
-    results = Path.join(opts.out, "results-otp#{System.otp_release()}.jsonl")
 
-    for {name, env} <- @cases,
+    results =
+      Path.join(opts.out, "results-otp#{Chaos.otp_slug()}.jsonl")
+
+    for release_case <- @cases ++ @finch,
+        {name, env, logging} = with_logging(release_case),
         opts.only == nil or "release: #{name}" =~ Regex.compile!(opts.only) do
-      result = run(name, env, path)
+      result = run(name, env, logging, path)
       File.write!(results, Jason.encode!(result) <> "\n", [:append])
       IO.puts("#{Report.verdict(result)}  #{result.id}")
     end
   end
 
-  defp run(name, env, path) do
+  defp with_logging({name, env}), do: {name, env, nil}
+  defp with_logging(release_case), do: release_case
+
+  defp run(name, env, logging, path) do
     collector = Collector.start()
 
     try do
       env =
-        Map.merge(env, %{
+        env
+        |> Map.merge(logging_env(logging, collector))
+        |> Map.merge(%{
           "APPSIGNAL_COLLECTOR_ENDPOINT" => Collector.url(collector),
           "APPSIGNAL_RELEASE_SCRIPT" => @script,
           "APPSIGNAL_LOG" => "stdout"
@@ -70,7 +102,7 @@ defmodule AppsignalTest.Chaos.ReleaseTest do
         group: "release",
         mode: "collector",
         scale: 1,
-        otp: System.otp_release(),
+        otp: Chaos.otp(),
         elixir: System.version(),
         node_alive: exit == nil,
         node_down: if(exit, do: "the release exited with status #{exit}"),
@@ -84,17 +116,39 @@ defmodule AppsignalTest.Chaos.ReleaseTest do
     end
   end
 
+  defp logging_env(nil, _collector), do: %{}
+
+  defp logging_env(:http, collector),
+    do: %{"APPSIGNAL_LOGGING_ENDPOINT" => Collector.url(collector)}
+
+  defp logging_env(:https, _collector),
+    do: %{"APPSIGNAL_LOGGING_ENDPOINT" => Collector.refused_url("https")}
+
   defp await(port, output, deadline) do
-    timeout =
+    deadline =
       if output =~ "chaos: done",
-        do: 10_000,
-        else: max(deadline - System.monotonic_time(:millisecond), 0)
+        do: min(deadline, System.monotonic_time(:millisecond) + 10_000),
+        else: deadline
 
     receive do
-      {^port, {:data, data}} -> await(port, output <> data, deadline)
+      {^port, {:data, data}} ->
+        if output =~ "chaos: done",
+          do: await_more(port, output <> data, deadline),
+          else: await(port, output <> data, deadline)
+
+      {^port, {:exit_status, status}} ->
+        {output, status}
+    after
+      max(deadline - System.monotonic_time(:millisecond), 0) -> {output, nil}
+    end
+  end
+
+  defp await_more(port, output, deadline) do
+    receive do
+      {^port, {:data, data}} -> await_more(port, output <> data, deadline)
       {^port, {:exit_status, status}} -> {output, status}
     after
-      timeout -> {output, nil}
+      max(deadline - System.monotonic_time(:millisecond), 0) -> {output, nil}
     end
   end
 
@@ -108,7 +162,9 @@ defmodule AppsignalTest.Chaos.ReleaseTest do
   defp interesting(output) do
     output
     |> String.split("\n")
-    |> Enum.filter(&(&1 =~ ~r/exited|shutdown|max_restart|OpenTelemetry|appsignal\]/))
+    |> Enum.filter(
+      &(&1 =~ ~r/exited|shutdown|max_restart|OpenTelemetry|appsignal\]|Scheduler|Finch|badarg/)
+    )
     |> Enum.map(&String.slice(&1, 0, 300))
     |> Enum.uniq()
     |> Enum.take(15)

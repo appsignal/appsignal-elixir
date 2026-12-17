@@ -15,13 +15,15 @@ defmodule AppsignalTest.Chaos.Node do
 
   @doc """
   Starts the harness and then the test application, and returns the mode
-  AppSignal chose. Options: `:log` (the recorder's log file) and `:scale`
-  (how many times shorter the keeper's waits are).
+  AppSignal chose. Options: `:log` (the recorder's log file), `:scale`
+  (how many times shorter the keeper's waits are) and `:finch_url` (where the
+  load sends requests through AppSignal's Finch, if anywhere).
   """
   def boot(opts) do
     if scale = opts[:scale],
       do: Application.put_env(:appsignal, :keeper_timer_scale, scale, persistent: true)
 
+    Application.put_env(:appsignal_chaos, :finch_url, opts[:finch_url])
     Application.put_env(:logger, :default_handler, false, persistent: true)
     Application.put_env(:logger, :handle_sasl_reports, true, persistent: true)
 
@@ -200,12 +202,87 @@ defmodule AppsignalTest.Chaos.Node do
     end
   end
 
+  defp fault(%{kind: "exhaust", path: path, until: supervisor} = spec) do
+    episodes = Map.get(spec, :episodes, 1)
+
+    for episode <- 1..episodes do
+      if episode > 1, do: Process.sleep(Map.get(spec, :gap_ms, 0))
+      exhaust(path, supervisor)
+    end
+    |> then(&%{episodes: &1})
+  end
+
+  defp fault(%{kind: "pool_crashes", path: path, duration_ms: duration} = spec) do
+    url = Application.fetch_env!(:appsignal_chaos, :finch_url)
+    deadline = System.monotonic_time(:millisecond) + duration
+    pool_crashes(path, url, Map.get(spec, :interval_ms, 100), deadline, %{kills: 0, requests: 0})
+  end
+
+  defp fault(%{kind: "remove_keylog"}) do
+    file = System.fetch_env!("SSLKEYLOGFILE")
+    File.rm_rf!(Path.dirname(file))
+    %{outcome: "removed the directory of SSLKEYLOGFILE"}
+  end
+
   defp fault(%{kind: "kill_n", path: path, times: times}) do
     kill_n(path, times, %{kills: 0, replaced: 0})
   end
 
   defp fault(%{kind: "restart_cycles", path: path, times: times}) do
     restart_cycles(path, times, %{restarts: 0, timeouts: 0})
+  end
+
+  defp exhaust(path, supervisor) do
+    case Tree.whereis(supervisor) do
+      nil ->
+        %{outcome: "not running"}
+
+      sup ->
+        started = System.monotonic_time(:millisecond)
+        kills = exhaust(path, sup, supervisor, 0)
+        active()
+        %{kills: kills, ms: System.monotonic_time(:millisecond) - started}
+    end
+  end
+
+  defp exhaust(path, sup, supervisor, kills) do
+    cond do
+      Tree.whereis(supervisor) != sup or kills >= 100 ->
+        kills
+
+      pid = Tree.whereis(path) ->
+        Process.exit(pid, :kill)
+        until(fn -> Tree.whereis(path) not in [pid] or Tree.whereis(supervisor) != sup end, 5_000)
+        exhaust(path, sup, supervisor, kills + 1)
+
+      true ->
+        until(fn -> Tree.whereis(path) != nil or Tree.whereis(supervisor) != sup end, 5_000)
+        exhaust(path, sup, supervisor, kills)
+    end
+  end
+
+  defp pool_crashes(path, url, interval, deadline, counts) do
+    if System.monotonic_time(:millisecond) >= deadline do
+      counts
+    else
+      spawn(fn -> Appsignal.Transmitter.request(:post, url) end)
+      Process.sleep(interval)
+
+      pools =
+        for process <- Tree.processes(),
+            List.starts_with?(process.path, path),
+            process.type == :worker,
+            do: process.pid
+
+      Enum.each(pools, &Process.exit(&1, :kill))
+      if pools != [], do: active()
+
+      pool_crashes(path, url, interval, deadline, %{
+        counts
+        | kills: counts.kills + length(pools),
+          requests: counts.requests + 1
+      })
+    end
   end
 
   defp kill_n(_path, 0, counts), do: counts

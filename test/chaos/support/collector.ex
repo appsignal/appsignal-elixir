@@ -109,6 +109,9 @@ defmodule AppsignalTest.Chaos.Collector do
     port
   end
 
+  @doc "A `scheme` URL on a local port that refuses connections."
+  def refused_url(scheme), do: "#{scheme}://127.0.0.1:#{free_port()}"
+
   def stop(collector), do: Plug.Cowboy.shutdown(collector.ref)
 
   def url(collector), do: "http://127.0.0.1:#{collector.port}"
