@@ -8,14 +8,20 @@ defmodule Appsignal.Finch do
     if Appsignal.Dependencies.match?(:finch, ">= 0.12.0"), do: attach_handlers(), else: []
   end
 
+  def detach do
+    Appsignal.Telemetry.detach(__MODULE__, Map.keys(handlers()))
+  end
+
   defp attach_handlers do
-    handlers = %{
+    Appsignal.Telemetry.attach(__MODULE__, handlers())
+  end
+
+  defp handlers do
+    %{
       [:finch, :request, :start] => &__MODULE__.finch_request_start/4,
       [:finch, :request, :stop] => &__MODULE__.finch_request_stop/4,
       [:finch, :request, :exception] => &__MODULE__.finch_request_stop/4
     }
-
-    Appsignal.Telemetry.attach(__MODULE__, handlers)
   end
 
   def finch_request_start(

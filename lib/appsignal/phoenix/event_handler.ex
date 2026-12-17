@@ -7,8 +7,16 @@ defmodule Appsignal.Phoenix.EventHandler do
     if Appsignal.Phoenix.supported?(), do: attach_handlers(), else: []
   end
 
+  def detach do
+    Appsignal.Telemetry.detach(__MODULE__, Map.keys(handlers()))
+  end
+
   defp attach_handlers do
-    handlers = %{
+    Appsignal.Telemetry.attach(__MODULE__, handlers())
+  end
+
+  defp handlers do
+    %{
       [:phoenix, :endpoint, :start] => &__MODULE__.phoenix_endpoint_start/4,
       [:phoenix, :endpoint, :stop] => &__MODULE__.phoenix_endpoint_stop/4,
       [:phoenix, :router_dispatch, :start] => &__MODULE__.phoenix_router_dispatch_start/4,
@@ -19,8 +27,6 @@ defmodule Appsignal.Phoenix.EventHandler do
       [:phoenix, :controller, :render, :exception] => &__MODULE__.phoenix_template_render_stop/4,
       [:phoenix, :error_rendered] => &__MODULE__.phoenix_error_rendered/4
     }
-
-    Appsignal.Telemetry.attach(__MODULE__, handlers)
   end
 
   def phoenix_endpoint_start(event, _measurements, metadata, _config) do

@@ -8,14 +8,20 @@ defmodule Appsignal.Tesla do
     if Appsignal.Dependencies.match?(:tesla, ">= 1.4.3"), do: attach_handlers(), else: []
   end
 
+  def detach do
+    Appsignal.Telemetry.detach(__MODULE__, Map.keys(handlers()))
+  end
+
   defp attach_handlers do
-    handlers = %{
+    Appsignal.Telemetry.attach(__MODULE__, handlers())
+  end
+
+  defp handlers do
+    %{
       [:tesla, :request, :start] => &__MODULE__.tesla_request_start/4,
       [:tesla, :request, :stop] => &__MODULE__.tesla_request_stop/4,
       [:tesla, :request, :exception] => &__MODULE__.tesla_request_stop/4
     }
-
-    Appsignal.Telemetry.attach(__MODULE__, handlers)
   end
 
   def tesla_request_start(

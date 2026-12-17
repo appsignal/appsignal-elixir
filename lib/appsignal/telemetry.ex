@@ -47,6 +47,23 @@ defmodule Appsignal.Telemetry do
     end
   end
 
+  def detach(module, events) do
+    for event <- events do
+      case :telemetry.detach({module, event}) do
+        :ok ->
+          _ =
+            Appsignal.IntegrationLogger.debug(
+              "#{inspect(module)} detached from #{inspect(event)}"
+            )
+
+          :ok
+
+        {:error, :not_found} ->
+          :ok
+      end
+    end
+  end
+
   # `:telemetry` detaches a handler for good when it raises, so the rest of
   # the application's events would go uninstrumented. A raising handler stays
   # attached instead.

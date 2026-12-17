@@ -11,7 +11,15 @@ defmodule Appsignal.Oban do
     if Appsignal.Dependencies.match?(:oban, ">= 2.0.0"), do: attach_handlers(), else: []
   end
 
+  def detach do
+    Appsignal.Telemetry.detach(__MODULE__, Map.keys(handlers()))
+  end
+
   defp attach_handlers do
+    Appsignal.Telemetry.attach(__MODULE__, handlers())
+  end
+
+  defp handlers do
     exception_handler =
       case Appsignal.Config.report_oban_errors() do
         "all" -> &__MODULE__.oban_job_exception/4
@@ -19,7 +27,7 @@ defmodule Appsignal.Oban do
         "none" -> &__MODULE__.oban_job_stop/4
       end
 
-    handlers = %{
+    %{
       [:oban, :job, :start] => &__MODULE__.oban_job_start/4,
       [:oban, :job, :stop] => &__MODULE__.oban_job_stop/4,
       [:oban, :job, :exception] => exception_handler,
@@ -27,8 +35,6 @@ defmodule Appsignal.Oban do
       [:oban, :engine, :insert_job, :stop] => &__MODULE__.oban_insert_job_stop/4,
       [:oban, :engine, :insert_job, :exception] => &__MODULE__.oban_insert_job_stop/4
     }
-
-    Appsignal.Telemetry.attach(__MODULE__, handlers)
   end
 
   def oban_job_start(
