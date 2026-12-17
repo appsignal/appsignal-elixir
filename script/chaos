@@ -1,0 +1,26 @@
+#!/bin/sh
+# Runs the chaos tests in test/chaos, which break AppSignal's collector-mode
+# supervision tree on purpose and record what happens, in test/app with the
+# collector dependency set and a build of their own. The options are
+# environment variables, listed in test/chaos/support/chaos.ex. Any other
+# arguments go to `mix test`.
+#
+#     script/chaos
+#     CHAOS_ONLY=keeper script/chaos test/chaos/sweep_test.exs
+#     script/chaos render
+set -e
+
+cd "$(dirname "$0")/.."
+
+export _APPSIGNAL_CHAOS=true
+
+if [ "$1" = "render" ]; then
+  MIX_EXS=test/app/mix.exs _APPSIGNAL_TEST_DEPS=collector MIX_ENV=test \
+    mix run --no-start -e '
+      options = AppsignalTest.Chaos.options()
+      AppsignalTest.Chaos.Report.write(options.out, options.report)
+      IO.puts("Wrote #{options.report}")'
+  exit
+fi
+
+exec script/test collector "$@"
