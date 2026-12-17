@@ -25,33 +25,7 @@ defmodule Appsignal do
 
     initialize()
 
-    if Config.error_backend_enabled?() do
-      Appsignal.Error.Backend.attach()
-    end
-
-    if Config.instrument_ecto?() do
-      Appsignal.Ecto.attach()
-    end
-
-    if Config.instrument_finch?() do
-      Appsignal.Finch.attach()
-    end
-
-    if Config.instrument_oban?() do
-      Appsignal.Oban.attach()
-    end
-
-    if Config.instrument_tesla?() do
-      Appsignal.Tesla.attach()
-    end
-
-    if Config.instrument_absinthe?() do
-      Appsignal.Absinthe.attach()
-    end
-
-    if Config.instrument_broadway?() do
-      Appsignal.Broadway.attach()
-    end
+    configure_integrations()
 
     children = [
       {Appsignal.Tracer, []},
@@ -72,6 +46,28 @@ defmodule Appsignal do
   end
 
   @doc false
+  @spec configure_integrations() :: :ok
+  def configure_integrations do
+    active = Config.active?()
+
+    integrations = [
+      {Appsignal.Error.Backend, Config.error_backend_enabled?()},
+      {Appsignal.Ecto, Config.instrument_ecto?()},
+      {Appsignal.Finch, Config.instrument_finch?()},
+      {Appsignal.Oban, Config.instrument_oban?()},
+      {Appsignal.Tesla, Config.instrument_tesla?()},
+      {Appsignal.Absinthe, Config.instrument_absinthe?()},
+      {Appsignal.Broadway, Config.instrument_broadway?()}
+    ]
+
+    for {integration, enabled} <- integrations do
+      if active and enabled, do: integration.attach(), else: integration.detach()
+    end
+
+    :ok
+  end
+
+  @doc false
   def stop(_state) do
     Appsignal.IntegrationLogger.debug("AppSignal stopping.")
   end
@@ -85,6 +81,7 @@ defmodule Appsignal do
     spawn(fn ->
       Appsignal.Nif.stop()
       initialize()
+      configure_integrations()
     end)
 
     :ok

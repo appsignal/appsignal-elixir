@@ -7,25 +7,39 @@ defmodule Appsignal.Finch do
   @moduledoc false
 
   def attach do
-    handlers = %{
-      [:finch, :request, :start] => &__MODULE__.finch_request_start/4,
-      [:finch, :request, :stop] => &__MODULE__.finch_request_stop/4,
-      [:finch, :request, :exception] => &__MODULE__.finch_request_stop/4
-    }
+    for {event, fun} <- handlers() do
+      detach = :telemetry.detach({__MODULE__, event})
+      attach = :telemetry.attach({__MODULE__, event}, event, fun, :ok)
 
-    for {event, fun} <- handlers do
-      case :telemetry.attach({__MODULE__, event}, event, fun, :ok) do
-        :ok ->
+      case {detach, attach} do
+        {:ok, :ok} ->
+          _ = Appsignal.IntegrationLogger.debug("Appsignal.Finch reattached to #{inspect(event)}")
+
+          :ok
+
+        {{:error, :not_found}, :ok} ->
           _ = Appsignal.IntegrationLogger.debug("Appsignal.Finch attached to #{inspect(event)}")
 
           :ok
 
-        {:error, _} = error ->
+        {_, {:error, _} = error} ->
           Logger.warning("Appsignal.Finch not attached to #{inspect(event)}: #{inspect(error)}")
 
           error
       end
     end
+  end
+
+  def detach do
+    for event <- Map.keys(handlers()), do: :telemetry.detach({__MODULE__, event})
+  end
+
+  defp handlers do
+    %{
+      [:finch, :request, :start] => &__MODULE__.finch_request_start/4,
+      [:finch, :request, :stop] => &__MODULE__.finch_request_stop/4,
+      [:finch, :request, :exception] => &__MODULE__.finch_request_stop/4
+    }
   end
 
   def finch_request_start(
