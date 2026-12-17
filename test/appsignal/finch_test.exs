@@ -233,6 +233,49 @@ defmodule Appsignal.FinchTest do
     end
   end
 
+  describe "finch_request_stop/4 when another span is open" do
+    setup do
+      start_supervised!(Test.Nif)
+      start_supervised!(Test.Tracer)
+      start_supervised!(Test.Span)
+      start_supervised!(Test.Monitor)
+
+      Appsignal.Tracer.create_span("http_request")
+
+      :telemetry.execute(
+        [:finch, :request, :start],
+        %{},
+        %{
+          name: FinchTest,
+          request: %{
+            method: "GET",
+            scheme: :https,
+            path: "/",
+            query: "foo=bar",
+            host: "example.com",
+            port: 443
+          }
+        }
+      )
+    end
+
+    test "closes the request's span, not the current span" do
+      {:ok, [{%Span{reference: finch_reference}, "GET https://example.com"}]} =
+        Test.Span.get(:set_name)
+
+      Appsignal.Tracer.create_span("another_span")
+
+      :telemetry.execute(
+        [:finch, :request, :stop],
+        %{},
+        %{name: FinchTest, request: %{}}
+      )
+
+      assert {:ok, [{%Span{reference: ^finch_reference}}]} = Test.Tracer.get(:close_span)
+      assert %Span{} = Test.Tracer.current_span()
+    end
+  end
+
   describe "finch_request_exception/4" do
     setup do
       start_supervised!(Test.Nif)
