@@ -155,6 +155,8 @@ defmodule Mix.Appsignal.Helper do
   end
 
   defp download_package(arch_config, report) do
+    filename = arch_config[:filename]
+
     @extension_dir.prepare!(priv_dir())
 
     Mix.shell().info("Downloading agent release")
@@ -166,12 +168,12 @@ defmodule Mix.Appsignal.Helper do
       )
 
     try do
-      case do_download_file!(arch_config[:filename], @agent.mirrors()) do
-        {:ok, {archive, url}} ->
+      case do_download_file!(filename, @agent.mirrors()) do
+        {{:ok, archive}, url} ->
           {:ok, {archive, merge_report(report, %{download: %{download_url: url}})}}
 
-        {:error, {reason, url}} ->
-          {:error, {reason, merge_report(report, %{download: %{download_url: url}})}}
+        {error, url} ->
+          {:error, {error, merge_report(report, %{download: %{download_url: url}})}}
       end
     after
       Process.exit(pid, :normal)
@@ -197,32 +199,34 @@ defmodule Mix.Appsignal.Helper do
   end
 
   defp do_download_file!(filename, mirrors) do
-    Enum.reduce_while(mirrors, [], fn mirror, errors ->
+    Enum.reduce_while(mirrors, {1, []}, fn mirror, {acc, errors} ->
       version = @agent.version()
       url = build_download_url(mirror, version, filename)
+      result = do_download_file!(url)
 
-      case do_download_file!(url) do
-        {:ok, archive} ->
-          # Success on download
-          {:halt, {:ok, {archive, url}}}
+      if match?({:ok, _}, result) do
+        # Success on download
+        {:halt, {result, url}}
+      else
+        if length(mirrors) == acc do
+          # All mirrors failed. Write error message detailing all failures
+          error_messages =
+            Enum.map(Enum.reverse([result | errors]), fn {:error, message} ->
+              message
+            end)
 
-        {:error, error_message} ->
-          error_messages = [error_message | errors]
+          message = """
+          Could not download archive from any of our mirrors.
+          Please make sure your network allows access to any of these mirrors.
+          Attempted to download the archive from the following urls:
+          #{Enum.join(error_messages, "\n")}
+          """
 
-          if length(error_messages) == length(mirrors) do
-            # All mirrors failed. Write error message detailing all failures
-            message = """
-            Could not download archive from any of our mirrors.
-            Please make sure your network allows access to any of these mirrors.
-            Attempted to download the archive from the following urls:
-            #{Enum.join(Enum.reverse(error_messages), "\n")}
-            """
-
-            {:halt, {:error, {String.trim(message), url}}}
-          else
-            # Try the next mirror
-            {:cont, error_messages}
-          end
+          {:halt, {String.trim(message), url}}
+        else
+          # Try the next mirror
+          {:cont, {acc + 1, [result | errors]}}
+        end
       end
     end)
   end
