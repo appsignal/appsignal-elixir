@@ -28,8 +28,25 @@ defmodule Appsignal.Transmitter do
 
     # When Finch's supervisor is killed, its children keep their names until
     # they stop, and `Appsignal.Supervisor` restarts Finch before they have.
-    start_finch(opts, System.monotonic_time(:millisecond) + 2_000)
+    case start_finch(opts, System.monotonic_time(:millisecond) + 2_000) do
+      {:error, reason} -> ignore_failed_start(reason)
+      result -> result
+    end
+  catch
+    kind, reason -> ignore_failed_start(Exception.normalize(kind, reason, __STACKTRACE__))
   end
+
+  defp ignore_failed_start(reason) do
+    Appsignal.IntegrationLogger.warn(
+      "Failed to start AppSignal's internal HTTP client, so check-ins are not sent " <>
+        "until AppSignal restarts: #{describe(reason)}"
+    )
+
+    :ignore
+  end
+
+  defp describe(exception) when is_exception(exception), do: Exception.message(exception)
+  defp describe(reason), do: inspect(reason)
 
   defp start_finch(opts, deadline) do
     case Finch.start_link(opts) do
