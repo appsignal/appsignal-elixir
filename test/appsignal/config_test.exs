@@ -50,6 +50,55 @@ defmodule Appsignal.ConfigTest do
     end
   end
 
+  describe "initialize again" do
+    test "does not warn about skip_session_data when it is not configured" do
+      Config.initialize()
+
+      assert capture_io(:stderr, &Config.initialize/0) == ""
+    end
+
+    test "warns about skip_session_data when it is configured" do
+      with_config(%{skip_session_data: true}, fn ->
+        capture_io(:stderr, &Config.initialize/0)
+
+        assert capture_io(:stderr, &Config.initialize/0) =~
+                 "Deprecation warning: The `skip_session_data` config option is deprecated."
+      end)
+    end
+
+    test "keeps each option in the source it came from" do
+      with_env(%{"APPSIGNAL_APP_NAME" => "env name"}, fn ->
+        with_config(%{active: true}, fn ->
+          Config.initialize()
+          Config.initialize()
+
+          sources = Application.get_env(:appsignal, :config_sources)
+          assert sources[:file] == %{active: true}
+          assert sources[:env] == %{name: "env name"}
+        end)
+      end)
+    end
+
+    test "drops an option whose environment variable was removed" do
+      with_env(%{"APPSIGNAL_APP_NAME" => "env name"}, fn ->
+        Config.initialize()
+        System.delete_env("APPSIGNAL_APP_NAME")
+        Config.initialize()
+
+        refute Map.has_key?(Config.config(), :name)
+      end)
+    end
+
+    test "reads the application config set after the previous initialize" do
+      Config.initialize()
+      Application.put_env(:appsignal, :config, %{name: "new name"})
+      Config.initialize()
+
+      assert Config.config()[:name] == "new name"
+      assert Application.get_env(:appsignal, :config_sources)[:file] == %{name: "new name"}
+    end
+  end
+
   test "unconfigured" do
     assert {:error, :invalid_config} = Config.initialize()
   end

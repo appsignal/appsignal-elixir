@@ -56,14 +56,8 @@ defmodule Appsignal.Config do
       env: load_from_environment()
     }
 
-    config =
-      sources[:default]
-      |> Map.merge(sources[:system])
-      |> Map.merge(sources[:file])
-      |> Map.merge(sources[:env])
-
-    sources = Map.put(sources, :override, determine_overrides(config))
-    config = Map.merge(config, sources[:override])
+    sources = Map.put(sources, :override, determine_overrides(merge_sources(sources)))
+    config = merge_sources(sources)
 
     if !empty?(config[:working_dir_path]) do
       Logger.warning(fn ->
@@ -300,7 +294,21 @@ defmodule Appsignal.Config do
   end
 
   defp load_from_application do
-    Application.get_env(:appsignal, :config, []) |> coerce_map
+    config = Application.get_env(:appsignal, :config, [])
+
+    case Application.get_env(:appsignal, :config_sources) do
+      %{file: file} = sources ->
+        if config == merge_sources(sources), do: file, else: coerce_map(config)
+
+      _ ->
+        coerce_map(config)
+    end
+  end
+
+  defp merge_sources(sources) do
+    [:default, :system, :file, :env, :override]
+    |> Enum.map(&Map.get(sources, &1, %{}))
+    |> Enum.reduce(&Map.merge(&2, &1))
   end
 
   @env_to_key_mapping %{
