@@ -53,12 +53,15 @@ defmodule Appsignal.OpenTelemetry.SDK do
 
   # OpenTelemetry adds the tracer provider and its span processors to its
   # supervisors after starting those, so a restart inside OpenTelemetry can
-  # leave it running without them.
+  # leave it running without them. It also starts without its batch span
+  # processor while an earlier one, which outlives its supervisor to export
+  # the spans it holds, still has the processor's name.
   @doc false
   def watched do
     [
       {:otel_tracer_provider_global, "tracer provider"},
-      {:otel_span_processor_sup_global, "span processors"}
+      {:otel_span_processor_sup_global, "span processors"},
+      {:otel_batch_processor_global, "batch span processor"}
     ]
   end
 

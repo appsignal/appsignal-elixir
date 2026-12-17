@@ -769,7 +769,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         assert spans(exports()) == ["span after the crashes"]
       end
 
-      test "starts OpenTelemetry again after its span processor crashes too often", %{
+      test "starts OpenTelemetry again after its batch span processor stops", %{
         config: config
       } do
         restart_appsignal(config)
@@ -779,13 +779,6 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         log =
           capture_integration_log(fn ->
             ExUnit.CaptureLog.capture_log(fn ->
-              processor = Process.whereis(:otel_batch_processor_global)
-              Process.exit(processor, :kill)
-
-              until(fn ->
-                assert Process.whereis(:otel_batch_processor_global) not in [nil, processor]
-              end)
-
               Process.exit(Process.whereis(:otel_batch_processor_global), :kill)
               until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [0] end)
               Appsignal.FakeTimer.fire(:retry)
@@ -794,12 +787,63 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
           end)
 
         assert log =~
-                 "[WARNING] OpenTelemetry's span processors stopped: :shutdown. " <>
+                 "[WARNING] OpenTelemetry's batch span processor stopped: :killed. " <>
                    "AppSignal restarts OpenTelemetry."
 
-        :otel_span.end_span(:otel_tracer.start_span(tracer, "span after the crashes", %{}))
+        :otel_span.end_span(:otel_tracer.start_span(tracer, "span after the crash", %{}))
         assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
-        assert spans(exports()) == ["span after the crashes"]
+        assert spans(exports()) == ["span after the crash"]
+      end
+
+      # OpenTelemetry's batch span processor outlives its supervisor while it
+      # exports the spans it holds. This one is frozen until OpenTelemetry has
+      # started again and waits for it to set up its exporter.
+      test "starts OpenTelemetry again after it starts without its batch span processor", %{
+        config: config
+      } do
+        restart_appsignal(config)
+        tracer = :opentelemetry.get_tracer(:appsignal_test)
+        processor = Process.whereis(:otel_batch_processor_global)
+        on_exit(fn -> Process.exit(processor, :kill) end)
+
+        log =
+          capture_integration_log(fn ->
+            ExUnit.CaptureLog.capture_log(fn ->
+              :erlang.suspend_process(processor)
+              Process.exit(Process.whereis(:otel_span_processor_sup_global), :kill)
+              until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [0] end)
+              Appsignal.FakeTimer.fire(:retry)
+
+              until(
+                fn ->
+                  {:messages, messages} = Process.info(processor, :messages)
+                  assert Enum.any?(messages, &match?({:system, _from, :get_state}, &1))
+                end,
+                5_000
+              )
+
+              :erlang.resume_process(processor)
+              until(fn -> assert Appsignal.FakeTimer.delays(:retry) == [0, 1_000] end, 5_000)
+              Appsignal.FakeTimer.fire(:retry)
+
+              until(
+                fn -> assert Appsignal.FakeTimer.delays(:step_down) == [300_000, 600_000] end,
+                5_000
+              )
+            end)
+          end)
+
+        assert log =~
+                 "[WARNING] OpenTelemetry's span processors stopped: :killed. " <>
+                   "AppSignal restarts OpenTelemetry."
+
+        assert log =~
+                 "[WARNING] OpenTelemetry's batch span processor stopped: :noproc. " <>
+                   "AppSignal restarts OpenTelemetry in 1 second."
+
+        :otel_span.end_span(:otel_tracer.start_span(tracer, "span after the restarts", %{}))
+        assert within_five_seconds(fn -> Application.stop(:appsignal) end) == {:ok, :ok}
+        assert spans(exports()) == ["span after the restarts"]
       end
 
       test "runs reloads requested back to back one after the other", %{config: config} do
