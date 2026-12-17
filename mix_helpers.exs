@@ -197,7 +197,7 @@ defmodule Mix.Appsignal.Helper do
   end
 
   defp do_download_file!(filename, mirrors) do
-    Enum.reduce_while(mirrors, {1, []}, fn mirror, {acc, errors} ->
+    Enum.reduce_while(mirrors, [], fn mirror, errors ->
       version = @agent.version()
       url = build_download_url(mirror, version, filename)
 
@@ -209,7 +209,7 @@ defmodule Mix.Appsignal.Helper do
         {:error, error_message} ->
           error_messages = [error_message | errors]
 
-          if length(mirrors) == acc do
+          if length(error_messages) == length(mirrors) do
             # All mirrors failed. Write error message detailing all failures
             message = """
             Could not download archive from any of our mirrors.
@@ -221,7 +221,7 @@ defmodule Mix.Appsignal.Helper do
             {:halt, {:error, {String.trim(message), url}}}
           else
             # Try the next mirror
-            {:cont, {acc + 1, error_messages}}
+            {:cont, error_messages}
           end
       end
     end)
