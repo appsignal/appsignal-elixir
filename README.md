@@ -97,6 +97,17 @@ _APPSIGNAL_TEST_DEPS=plug mix deps.get
 _APPSIGNAL_TEST_DEPS=plug mix test
 ```
 
+The tests for collector mode need the OpenTelemetry packages, installed
+through `appsignal_opentelemetry`, and are skipped without them. A set's name
+followed by `-collector`, such as `ecto-collector`, adds them to the set, from
+`test/deps/shared/collector.exs`, and `none-collector` installs them alone.
+Only an application can depend on `appsignal_opentelemetry`, so run those
+tests in `test/app`, with `script/test`:
+
+```shell
+script/test ecto-collector
+```
+
 Each set has its own lockfile, dependencies and build directory, under
 `deps/sets` and `_build/sets`, so switching between sets does not need a
 clean build.
@@ -109,7 +120,8 @@ elixir script/generate_ci.exs --local
 ```
 
 CI runs each set on the Elixir and OTP versions listed in
-`.github/build_matrix.exs`, except the ones that file excludes it from. The CI
+`.github/build_matrix.exs`, except the ones that file excludes it from, and
+the `-collector` variant of the sets that file lists under `collector`. The CI
 workflow is generated from that file and the sets, so after changing either,
 regenerate the workflow:
 
