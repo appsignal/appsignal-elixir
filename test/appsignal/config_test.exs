@@ -356,6 +356,54 @@ defmodule Appsignal.ConfigTest do
     end
   end
 
+  describe "instrument_phoenix_live_view?" do
+    test "when true" do
+      assert with_config(
+               %{instrument_phoenix_live_view: true},
+               &Config.instrument_phoenix_live_view?/0
+             )
+    end
+
+    test "when false" do
+      refute with_config(
+               %{instrument_phoenix_live_view: false},
+               &Config.instrument_phoenix_live_view?/0
+             )
+    end
+
+    test "when unset" do
+      refute with_config(%{}, &Config.instrument_phoenix_live_view?/0)
+    end
+
+    test "without an appsignal config" do
+      refute without_config(&Config.instrument_phoenix_live_view?/0)
+    end
+  end
+
+  describe "override/2" do
+    setup do
+      on_exit(fn -> :persistent_term.erase({Config, :overrides}) end)
+    end
+
+    test "overrides an option in the current configuration" do
+      with_config(%{instrument_phoenix_live_view: false}, fn ->
+        Config.override(:instrument_phoenix_live_view, true)
+
+        assert Config.instrument_phoenix_live_view?()
+
+        assert %{instrument_phoenix_live_view: true} =
+                 Application.get_env(:appsignal, :config_sources)[:override]
+      end)
+    end
+
+    test "keeps overriding the option when the configuration is initialized again" do
+      Config.override(:instrument_phoenix_live_view, true)
+
+      assert %{instrument_phoenix_live_view: true} =
+               with_config(%{instrument_phoenix_live_view: false}, &init_config/0)
+    end
+  end
+
   describe "instrument_tesla?" do
     test "when discard" do
       assert with_config(
@@ -1064,6 +1112,13 @@ defmodule Appsignal.ConfigTest do
              ) == default_configuration() |> Map.put(:instrument_phoenix, false)
     end
 
+    test "instrument_phoenix_live_view" do
+      assert with_env(
+               %{"APPSIGNAL_INSTRUMENT_PHOENIX_LIVE_VIEW" => "true"},
+               &init_config/0
+             ) == default_configuration() |> Map.put(:instrument_phoenix_live_view, true)
+    end
+
     test "log" do
       assert with_env(
                %{"APPSIGNAL_LOG" => "stdout"},
@@ -1673,6 +1728,7 @@ defmodule Appsignal.ConfigTest do
       instrument_finch: true,
       instrument_oban: true,
       instrument_phoenix: true,
+      instrument_phoenix_live_view: false,
       instrument_tesla: true,
       report_oban_errors: "all"
     }
