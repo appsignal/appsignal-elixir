@@ -23,6 +23,10 @@ defmodule Appsignal do
   def start(_type, _args) do
     import Supervisor.Spec, warn: false
 
+    # An ETS table lives as long as the process that created it, and the
+    # process that runs this callback lives as long as the application.
+    Appsignal.Metrics.new()
+
     initialize()
 
     configure_integrations()
@@ -132,8 +136,14 @@ defmodule Appsignal do
   end
 
   def set_gauge(key, value, %{} = tags) when is_float(value) do
-    encoded_tags = Appsignal.Utils.DataEncoder.encode(tags)
-    :ok = Appsignal.Nif.set_gauge(key, value, encoded_tags)
+    case Appsignal.Metrics.name(key) do
+      {:ok, key} ->
+        encoded_tags = Appsignal.Utils.DataEncoder.encode(tags)
+        :ok = Appsignal.Nif.set_gauge(key, value, encoded_tags)
+
+      :error ->
+        :ok
+    end
   end
 
   @doc """
@@ -143,8 +153,14 @@ defmodule Appsignal do
   def increment_counter(key, count \\ 1, tags \\ %{})
 
   def increment_counter(key, count, %{} = tags) when is_number(count) do
-    encoded_tags = Appsignal.Utils.DataEncoder.encode(tags)
-    :ok = Appsignal.Nif.increment_counter(key, count + 0.0, encoded_tags)
+    case Appsignal.Metrics.name(key) do
+      {:ok, key} ->
+        encoded_tags = Appsignal.Utils.DataEncoder.encode(tags)
+        :ok = Appsignal.Nif.increment_counter(key, count + 0.0, encoded_tags)
+
+      :error ->
+        :ok
+    end
   end
 
   @doc """
@@ -160,8 +176,14 @@ defmodule Appsignal do
   end
 
   def add_distribution_value(key, value, %{} = tags) when is_float(value) do
-    encoded_tags = Appsignal.Utils.DataEncoder.encode(tags)
-    :ok = Appsignal.Nif.add_distribution_value(key, value, encoded_tags)
+    case Appsignal.Metrics.name(key) do
+      {:ok, key} ->
+        encoded_tags = Appsignal.Utils.DataEncoder.encode(tags)
+        :ok = Appsignal.Nif.add_distribution_value(key, value, encoded_tags)
+
+      :error ->
+        :ok
+    end
   end
 
   defdelegate instrument(fun), to: Appsignal.Instrumentation
