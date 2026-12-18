@@ -9,10 +9,11 @@ end
 defmodule AppsignalSpanTest do
   use ExUnit.Case
   alias Appsignal.{Span, Test}
-  import AppsignalTest.Utils, only: [with_config: 2]
+  import AppsignalTest.Utils, only: [setup_with_config: 1, with_config: 2]
 
   setup do
     start_supervised(Test.Nif)
+    setup_with_config(%{otp_app: nil})
     :ok
   end
 
@@ -53,6 +54,37 @@ defmodule AppsignalSpanTest do
 
     test "sets the span's pid", %{span: span, pid: pid} do
       assert span.pid == pid
+    end
+  end
+
+  describe ".create_root/2, with an otp_app" do
+    test "sets the OTP app as an attribute" do
+      with_config(%{otp_app: :example}, fn ->
+        %Span{reference: reference} = Span.create_root("http_request", self())
+
+        assert [{^reference, "appsignal.config.otp_app", "example"}] =
+                 Test.Nif.get!(:set_span_attribute_string)
+      end)
+    end
+  end
+
+  describe ".create_root/2, without an otp_app" do
+    setup :create_root_span
+
+    test "does not set the OTP app as an attribute" do
+      assert :error = Test.Nif.get(:set_span_attribute_string)
+    end
+  end
+
+  describe ".create_root/3, with an otp_app" do
+    test "sets the OTP app as an attribute" do
+      with_config(%{otp_app: :example}, fn ->
+        %Span{reference: reference} =
+          Span.create_root("http_request", self(), 1_588_937_136_283_541_000)
+
+        assert [{^reference, "appsignal.config.otp_app", "example"}] =
+                 Test.Nif.get!(:set_span_attribute_string)
+      end)
     end
   end
 
