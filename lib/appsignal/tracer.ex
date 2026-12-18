@@ -10,7 +10,10 @@ defmodule Appsignal.Tracer do
 
   @doc false
   def start_link do
-    Agent.start_link(fn -> :ets.new(@table, [:named_table, :public, :duplicate_bag]) end,
+    Agent.start_link(
+      fn ->
+        :ets.new(@table, [:named_table, :public, :duplicate_bag, write_concurrency: true])
+      end,
       name: __MODULE__
     )
   end
