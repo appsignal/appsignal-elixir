@@ -37,7 +37,7 @@ defmodule Appsignal.Span do
     if Config.active?() do
       {:ok, reference} = @nif.create_root_span(namespace)
 
-      %Span{reference: reference, pid: pid}
+      set_otp_app(%Span{reference: reference, pid: pid})
     end
   end
 
@@ -47,7 +47,14 @@ defmodule Appsignal.Span do
       nsec = :erlang.convert_time_unit(start_time, :native, :nanosecond) - sec * 1_000_000_000
       {:ok, reference} = @nif.create_root_span_with_timestamp(namespace, sec, nsec)
 
-      %Span{reference: reference, pid: pid}
+      set_otp_app(%Span{reference: reference, pid: pid})
+    end
+  end
+
+  defp set_otp_app(span) do
+    case Config.config()[:otp_app] do
+      nil -> span
+      otp_app -> set_attribute(span, "appsignal.config.otp_app", to_string(otp_app))
     end
   end
 
