@@ -16,7 +16,7 @@ defmodule Appsignal.Metrics do
 
   def new do
     if :ets.whereis(@warned) == :undefined do
-      :ets.new(@warned, [:named_table, :public, :set])
+      :ets.new(@warned, [:named_table, :public, :set, read_concurrency: true])
     end
   end
 
@@ -65,7 +65,9 @@ defmodule Appsignal.Metrics do
   end
 
   defp warn(name, message) do
-    if :ets.insert_new(@warned, {name}), do: IntegrationLogger.warn(message)
+    if not :ets.member(@warned, name) and :ets.insert_new(@warned, {name}) do
+      IntegrationLogger.warn(message)
+    end
   rescue
     ArgumentError -> :ok
   end
