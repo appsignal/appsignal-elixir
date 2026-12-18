@@ -7,8 +7,8 @@ defmodule Appsignal.Tracer.Registry do
   @labels __MODULE__.Labels
 
   def new do
-    :ets.new(@labels, [:named_table, :public, :set])
-    :ets.new(@spans, [:named_table, :public, :ordered_set])
+    :ets.new(@labels, [:named_table, :public, :set, write_concurrency: :auto])
+    :ets.new(@spans, [:named_table, :public, :ordered_set, write_concurrency: :auto])
   end
 
   # Whether a span is a child, and was given a name, a category or an error,
