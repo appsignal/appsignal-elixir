@@ -53,13 +53,36 @@ defmodule Appsignal.Phoenix.LiveView do
     instrument(module, name, params, socket, function)
   end
 
+  @deprecated "Set the instrument_phoenix_live_view config option to true instead"
   def attach do
-    if Appsignal.Dependencies.match?(:phoenix_live_view, ">= 0.17.12"), do: attach_handlers()
+    Appsignal.IntegrationLogger.warn(
+      "Appsignal.Phoenix.LiveView.attach/0 is deprecated. Set the " <>
+        "instrument_phoenix_live_view config option to true instead.",
+      stderr: true
+    )
+
+    Appsignal.Config.override(:instrument_phoenix_live_view, true)
+    if Appsignal.Config.active?(), do: attach_handlers()
     :ok
   end
 
-  defp attach_handlers do
-    handlers = %{
+  @doc false
+  def attach_handlers do
+    if Appsignal.Dependencies.match?(:phoenix_live_view, ">= 0.17.12") do
+      Appsignal.Telemetry.attach(__MODULE__, handlers())
+    end
+
+    :ok
+  end
+
+  @doc false
+  def detach_handlers do
+    Appsignal.Telemetry.detach(__MODULE__, Map.keys(handlers()))
+    :ok
+  end
+
+  defp handlers do
+    %{
       [:phoenix, :live_view, :mount, :start] => &__MODULE__.handle_live_view_event_start/4,
       [:phoenix, :live_view, :handle_params, :start] =>
         &__MODULE__.handle_live_view_event_start/4,
@@ -83,8 +106,6 @@ defmodule Appsignal.Phoenix.LiveView do
       [:phoenix, :live_component, :update, :stop] => &__MODULE__.handle_event_stop/4,
       [:phoenix, :live_component, :update, :exception] => &__MODULE__.handle_event_exception/4
     }
-
-    Appsignal.Telemetry.attach(__MODULE__, handlers)
   end
 
   def handle_live_view_event_start(
@@ -144,4 +165,11 @@ defmodule Appsignal.Phoenix.LiveView do
   defp span_name(module, method, event) do
     "#{Appsignal.Utils.module_name(module)}##{method} (#{event})"
   end
+end
+
+defmodule Appsignal.Phoenix.LiveView.Integration do
+  @moduledoc false
+
+  defdelegate attach, to: Appsignal.Phoenix.LiveView, as: :attach_handlers
+  defdelegate detach, to: Appsignal.Phoenix.LiveView, as: :detach_handlers
 end

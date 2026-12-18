@@ -10,15 +10,9 @@ if Appsignal.Dependencies.present?(:phoenix) do
     end
 
     def attach_live_view(_context) do
-      Appsignal.Phoenix.LiveView.attach()
-      on_exit(&detach_live_view/0)
+      Appsignal.Phoenix.LiveView.attach_handlers()
+      on_exit(&Appsignal.Phoenix.LiveView.detach_handlers/0)
       :ok
-    end
-
-    def detach_live_view do
-      for %{id: {Appsignal.Phoenix.LiveView, _} = id} <- :telemetry.list_handlers([]) do
-        :telemetry.detach(id)
-      end
     end
 
     def live_view_spans(spans, module) do
@@ -305,6 +299,56 @@ if Appsignal.Dependencies.present?(:phoenix) do
         &(&1["attributes"]["event"] == "raise" or
             &1["name"] == "AppsignalTest.Phoenix.ManualLive#handle_event")
       )
+    end
+  end
+
+  defmodule Appsignal.Phoenix.LiveViewAttachTest do
+    use ExUnit.Case
+    import AppsignalTest.IntegrationCase, only: [attached?: 2]
+
+    import AppsignalTest.Utils,
+      only: [
+        capture_integration_log: 1,
+        freeze_environment: 0,
+        unfreeze_environment: 1,
+        with_config: 2
+      ]
+
+    @event [:phoenix, :live_view, :mount, :start]
+
+    setup do
+      environment = freeze_environment()
+
+      on_exit(fn ->
+        :persistent_term.erase({Appsignal.Config, :overrides})
+        unfreeze_environment(environment)
+        Appsignal.configure_integrations()
+      end)
+    end
+
+    test "does not attach by default" do
+      Appsignal.configure_integrations()
+
+      refute attached?(Appsignal.Phoenix.LiveView, @event)
+    end
+
+    test "attaches with instrument_phoenix_live_view set to true" do
+      with_config(%{instrument_phoenix_live_view: true}, &Appsignal.configure_integrations/0)
+
+      assert attached?(Appsignal.Phoenix.LiveView, @event)
+    end
+
+    test "attaches with the deprecated attach/0, and stays attached after a reload" do
+      log =
+        capture_integration_log(fn -> :erlang.apply(Appsignal.Phoenix.LiveView, :attach, []) end)
+
+      assert log =~ "Appsignal.Phoenix.LiveView.attach/0 is deprecated"
+      assert attached?(Appsignal.Phoenix.LiveView, @event)
+
+      Appsignal.Config.initialize()
+      Appsignal.configure_integrations()
+
+      assert attached?(Appsignal.Phoenix.LiveView, @event)
     end
   end
 end

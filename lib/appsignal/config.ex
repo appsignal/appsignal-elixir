@@ -3,6 +3,8 @@ defmodule Appsignal.Config do
   alias Appsignal.Nif
   alias Appsignal.Utils.FileSystem
 
+  @overrides {__MODULE__, :overrides}
+
   @default_config %{
     active: false,
     debug: false,
@@ -29,6 +31,7 @@ defmodule Appsignal.Config do
     instrument_finch: true,
     instrument_oban: true,
     instrument_phoenix: true,
+    instrument_phoenix_live_view: false,
     instrument_tesla: true,
     log: "file",
     logging_endpoint: "https://appsignal-endpoint.net",
@@ -88,6 +91,17 @@ defmodule Appsignal.Config do
   defp determine_overrides(config) do
     %{}
     |> Map.merge(skip_session_data_backwards_compatibility(config, config[:skip_session_data]))
+    |> Map.merge(:persistent_term.get(@overrides, %{}))
+  end
+
+  @doc false
+  def override(key, value) do
+    :persistent_term.put(@overrides, Map.put(:persistent_term.get(@overrides, %{}), key, value))
+
+    sources = Application.get_env(:appsignal, :config_sources, %{})
+    override = Map.put(Map.get(sources, :override, %{}), key, value)
+    Application.put_env(:appsignal, :config_sources, Map.put(sources, :override, override))
+    Application.put_env(:appsignal, :config, Map.put(Map.new(config()), key, value))
   end
 
   defp skip_session_data_backwards_compatibility(config, nil) do
@@ -239,6 +253,13 @@ defmodule Appsignal.Config do
     end
   end
 
+  def instrument_phoenix_live_view? do
+    case Application.fetch_env(:appsignal, :config) do
+      {:ok, value} -> !!Access.get(value, :instrument_phoenix_live_view, false)
+      _ -> false
+    end
+  end
+
   def instrument_tesla? do
     case Application.fetch_env(:appsignal, :config) do
       {:ok, value} -> !!Access.get(value, :instrument_tesla, true)
@@ -362,6 +383,7 @@ defmodule Appsignal.Config do
     "APPSIGNAL_INSTRUMENT_FINCH" => :instrument_finch,
     "APPSIGNAL_INSTRUMENT_OBAN" => :instrument_oban,
     "APPSIGNAL_INSTRUMENT_PHOENIX" => :instrument_phoenix,
+    "APPSIGNAL_INSTRUMENT_PHOENIX_LIVE_VIEW" => :instrument_phoenix_live_view,
     "APPSIGNAL_INSTRUMENT_TESLA" => :instrument_tesla,
     "APPSIGNAL_LOG" => :log,
     "APPSIGNAL_LOG_LEVEL" => :log_level,
@@ -401,7 +423,8 @@ defmodule Appsignal.Config do
     APPSIGNAL_ENABLE_MINUTELY_PROBES APPSIGNAL_ENABLE_STATSD APPSIGNAL_ENABLE_NGINX_METRICS
     APPSIGNAL_ENABLE_ERROR_BACKEND APPSIGNAL_SEND_ENVIRONMENT_METADATA
     APPSIGNAL_INSTRUMENT_BROADWAY APPSIGNAL_INSTRUMENT_ECTO APPSIGNAL_INSTRUMENT_FINCH
-    APPSIGNAL_INSTRUMENT_OBAN APPSIGNAL_INSTRUMENT_PHOENIX APPSIGNAL_INSTRUMENT_TESLA
+    APPSIGNAL_INSTRUMENT_OBAN APPSIGNAL_INSTRUMENT_PHOENIX APPSIGNAL_INSTRUMENT_PHOENIX_LIVE_VIEW
+    APPSIGNAL_INSTRUMENT_TESLA
   )
   @atom_keys ~w(APPSIGNAL_APP_ENV APPSIGNAL_OTP_APP)
   @string_list_keys ~w(

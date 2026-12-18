@@ -83,8 +83,14 @@ defmodule Appsignal do
   # one from `appsignal_phoenix` 2.x, which has no `detach/0`.
   defp phoenix_integrations do
     case Appsignal.Dependencies.conflicts() do
-      :ok -> [{Appsignal.Phoenix.EventHandler, Config.instrument_phoenix?()}]
-      {:error, _} -> []
+      :ok ->
+        [
+          {Appsignal.Phoenix.EventHandler, Config.instrument_phoenix?()},
+          {Appsignal.Phoenix.LiveView.Integration, Config.instrument_phoenix_live_view?()}
+        ]
+
+      {:error, _} ->
+        []
     end
   end
 
