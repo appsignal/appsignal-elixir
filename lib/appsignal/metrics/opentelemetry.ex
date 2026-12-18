@@ -114,7 +114,7 @@ defmodule Appsignal.Metrics.OpenTelemetry do
   defp kind(instrument(kind: kind), kind, name), do: {:ok, name}
 
   defp kind(instrument(kind: existing), kind, name) do
-    if :ets.insert_new(@conflicts, {name}) do
+    if not :ets.member(@conflicts, name) and :ets.insert_new(@conflicts, {name}) do
       IntegrationLogger.warn(
         "The metric `#{name}` is already a #{metric(existing)} in collector mode, so " <>
           "AppSignal drops the #{metric(kind)} values sent with that name."
@@ -162,7 +162,7 @@ defmodule Appsignal.Metrics.OpenTelemetry do
       _meter_provider ->
         Process.flag(:trap_exit, true)
         :ets.new(@gauges, [:named_table, :public, :ordered_set])
-        :ets.new(@conflicts, [:named_table, :public, :set])
+        :ets.new(@conflicts, [:named_table, :public, :set, read_concurrency: true])
         scope = :opentelemetry.instrumentation_scope("appsignal-helpers", @version, :undefined)
         :persistent_term.put(@meter, :otel_meter_provider.get_meter(scope))
         {:ok, nil}
