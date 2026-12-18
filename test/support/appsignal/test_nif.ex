@@ -133,8 +133,13 @@ defmodule Appsignal.Test.Nif do
     result
   end
 
+  @doc """
+  Records a log call as `{group, severity, format, message, metadata}`, with
+  the metadata as `Appsignal.Nif._data_to_json/1` returns it, read before the
+  call reaches the extension, which empties it.
+  """
   def log(group, severity, format, message, metadata) do
-    add(:log, {group, severity, format, message, metadata})
+    add(:log, {group, severity, format, message, Nif._data_to_json(metadata)})
     Nif.log(group, severity, format, message, metadata)
   end
 

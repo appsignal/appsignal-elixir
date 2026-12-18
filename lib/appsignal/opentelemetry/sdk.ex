@@ -62,6 +62,12 @@ defmodule Appsignal.OpenTelemetry.SDK do
     Supervisor.init(children, strategy: :one_for_one, max_restarts: 0)
   end
 
+  @doc false
+  def name, do: "OpenTelemetry"
+
+  @doc false
+  def data, do: "data"
+
   # OpenTelemetry adds the tracer provider and its span processors, and the
   # metrics SDK its meter provider, to supervisors after starting those, so a
   # restart inside either can leave it running without them. It also starts

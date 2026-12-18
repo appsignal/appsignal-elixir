@@ -1,9 +1,10 @@
 defmodule Appsignal.Logger.HandlerTest do
   use ExUnit.Case
+  use AppsignalTest.Modes
   require Logger
+  alias AppsignalTest.OTLP
 
   setup do
-    Appsignal.Logger.Handler.add("some_group")
     start_supervised!(Appsignal.Test.Nif)
     on_exit(fn -> Appsignal.Logger.Handler.remove() end)
     :ok
@@ -14,20 +15,64 @@ defmodule Appsignal.Logger.HandlerTest do
       nil
 
     _ ->
-      test "add/2 sets up a :logger handler" do
-        Logger.error("A bad thing happened!")
+      describe "add/2 sets up a :logger handler" do
+        @tag :skip_env_test_no_nif
+        test "in agent mode" do
+          AgentMode.start()
+          Appsignal.Logger.Handler.add("some_group")
 
-        assert [
-                 {"some_group", 6, 3, "A bad thing happened!", _}
-               ] = Appsignal.Test.Nif.get!(:log)
+          Logger.error("A bad thing happened!")
+
+          assert [
+                   {"some_group", 6, 3, "A bad thing happened!", {:ok, json}}
+                 ] = Appsignal.Test.Nif.get!(:log)
+
+          assert %{"domain" => ["elixir"]} = Jason.decode!(json)
+        end
+
+        @tag mode: :collector
+        test "in collector mode" do
+          CollectorMode.start()
+          Appsignal.Logger.Handler.add("some_group")
+
+          Logger.error("A bad thing happened!")
+
+          assert [
+                   %{
+                     severity_text: "ERROR",
+                     body: %{value: {:string_value, "A bad thing happened!"}}
+                   } = record
+                 ] = CollectorMode.logs()
+
+          assert %{
+                   "appsignal.group" => "some_group",
+                   "appsignal.format" => "autodetect",
+                   "domain" => "[:elixir]"
+                 } = OTLP.attributes(record)
+        end
       end
 
-      test "remove/0 removes the :logger handler" do
-        :logger.remove_handler(:appsignal_log)
+      describe "remove/0 removes the :logger handler" do
+        test "in agent mode" do
+          AgentMode.start()
+          Appsignal.Logger.Handler.add("some_group")
+          :logger.remove_handler(:appsignal_log)
 
-        Logger.error("A bad thing happened!")
+          Logger.error("A bad thing happened!")
 
-        assert :error = Appsignal.Test.Nif.get(:log)
+          assert :error = Appsignal.Test.Nif.get(:log)
+        end
+
+        @tag mode: :collector
+        test "in collector mode" do
+          CollectorMode.start()
+          Appsignal.Logger.Handler.add("some_group")
+          :logger.remove_handler(:appsignal_log)
+
+          Logger.error("A bad thing happened!")
+
+          assert CollectorMode.logs() == []
+        end
       end
   end
 end
