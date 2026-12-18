@@ -15,7 +15,7 @@ defmodule Appsignal.Error.Reported do
 
   def new do
     if :ets.whereis(@table) == :undefined do
-      :ets.new(@table, [:named_table, :public, :set])
+      :ets.new(@table, [:named_table, :public, :set, write_concurrency: :auto])
     end
   end
 
