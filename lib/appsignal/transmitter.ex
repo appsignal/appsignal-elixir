@@ -30,7 +30,10 @@ defmodule Appsignal.Transmitter do
   @doc false
   def pool_options(url \\ nil) do
     if https?(url) do
-      case ssl_options() do
+      # Finch removes TLS options from the pools it starts for plain HTTP
+      # origins, but keeps `customize_hostname_check`, which `gen_tcp`
+      # rejects. Mint adds its own hostname check to HTTPS connections.
+      case Keyword.delete(ssl_options(), :customize_hostname_check) do
         [] -> []
         ssl_opts -> [conn_opts: [transport_opts: ssl_opts]]
       end
