@@ -19,6 +19,55 @@ defmodule Appsignal.Transmitter do
     end
   end
 
+  @doc false
+  def child_spec(_opts) do
+    %{id: AppsignalFinch, start: {__MODULE__, :start_link, []}}
+  end
+
+  @doc false
+  def start_link do
+    opts = [name: AppsignalFinch, pools: %{default: pool_options()}]
+
+    # When Finch's supervisor is killed, its children keep their names until
+    # they stop, and `Appsignal.Supervisor` restarts Finch before they have.
+    start_finch(opts, System.monotonic_time(:millisecond) + 2_000)
+  end
+
+  defp start_finch(opts, deadline) do
+    case Finch.start_link(opts) do
+      {:error, reason} = error ->
+        pid = already_started(reason)
+
+        if pid && await_exit(pid, deadline) do
+          start_finch(opts, deadline)
+        else
+          error
+        end
+
+      result ->
+        result
+    end
+  end
+
+  defp already_started({:already_started, pid}), do: pid
+
+  defp already_started({:shutdown, {:failed_to_start_child, _, reason}}),
+    do: already_started(reason)
+
+  defp already_started(_reason), do: nil
+
+  defp await_exit(pid, deadline) do
+    ref = Process.monitor(pid)
+
+    receive do
+      {:DOWN, ^ref, :process, ^pid, _reason} -> true
+    after
+      max(deadline - System.monotonic_time(:millisecond), 0) ->
+        Process.demonitor(ref, [:flush])
+        false
+    end
+  end
+
   def request(method, url, headers \\ [], body \\ "") do
     http_client = Application.get_env(:appsignal, :http_client, Finch)
 

@@ -97,6 +97,29 @@ defmodule Appsignal.TransmitterTest do
     end
   end
 
+  describe "start_link/0" do
+    setup do
+      Application.delete_env(:appsignal, :http_client)
+    end
+
+    test "starts Finch again after its supervisor is killed" do
+      assert {:error, _} = Transmitter.request(:post, "https://127.0.0.1:#{unused_port()}")
+
+      supervisor = Process.whereis(Appsignal.Supervisor)
+      finch = Process.whereis(AppsignalFinch.Supervisor)
+      Process.exit(finch, :kill)
+
+      until(fn ->
+        assert {AppsignalFinch, pid, _, _} =
+                 List.keyfind(Supervisor.which_children(Appsignal.Supervisor), AppsignalFinch, 0)
+
+        assert is_pid(pid) and pid != finch
+      end)
+
+      assert Process.whereis(Appsignal.Supervisor) == supervisor
+    end
+  end
+
   describe "pool_options/0" do
     test "uses the default CA certificate" do
       ssl_options = Transmitter.pool_options() |> get_in([:conn_opts, :transport_opts])
