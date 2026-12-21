@@ -925,6 +925,25 @@ defmodule Appsignal.ConfigTest do
              ) == default_configuration() |> Map.put(:cpu_count, 1.5)
     end
 
+    test "cpu_count as a whole number" do
+      assert with_env(
+               %{"APPSIGNAL_CPU_COUNT" => "2"},
+               &init_config/0
+             ) == default_configuration() |> Map.put(:cpu_count, 2.0)
+    end
+
+    test "invalid cpu_count" do
+      log =
+        capture_integration_log(fn ->
+          assert with_env(
+                   %{"APPSIGNAL_CPU_COUNT" => "two"},
+                   &init_config/0
+                 ) == default_configuration()
+        end)
+
+      assert log =~ ~s(Ignoring invalid value "two" for the APPSIGNAL_CPU_COUNT environment)
+    end
+
     test "debug" do
       assert with_env(
                %{"APPSIGNAL_DEBUG" => "true"},
@@ -949,8 +968,23 @@ defmodule Appsignal.ConfigTest do
              ) ==
                default_configuration()
                |> Map.put(:ecto_repos, [
-                 "AppsignalPhoenixExample.RepoOne",
-                 "AppsignalPhoenixExample.RepoTwo"
+                 AppsignalPhoenixExample.RepoOne,
+                 AppsignalPhoenixExample.RepoTwo
+               ])
+    end
+
+    test "ecto_repos with spaces and a trailing comma" do
+      assert with_env(
+               %{
+                 "APPSIGNAL_ECTO_REPOS" =>
+                   " AppsignalPhoenixExample.RepoOne , AppsignalPhoenixExample.RepoTwo,"
+               },
+               &init_config/0
+             ) ==
+               default_configuration()
+               |> Map.put(:ecto_repos, [
+                 AppsignalPhoenixExample.RepoOne,
+                 AppsignalPhoenixExample.RepoTwo
                ])
     end
 

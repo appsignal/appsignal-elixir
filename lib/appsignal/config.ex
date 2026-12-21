@@ -66,6 +66,8 @@ defmodule Appsignal.Config do
     Application.put_env(:appsignal, :config_sources, sources)
     Application.put_env(:appsignal, :config, config)
 
+    warn_about_invalid_float_environment()
+
     if !empty?(config[:working_dir_path]) do
       Appsignal.IntegrationLogger.warn(
         "'working_dir_path' is deprecated, please use " <>
@@ -428,11 +430,12 @@ defmodule Appsignal.Config do
   )
   @atom_keys ~w(APPSIGNAL_APP_ENV APPSIGNAL_OTP_APP)
   @string_list_keys ~w(
-    APPSIGNAL_FILTER_ATTRIBUTES APPSIGNAL_FILTER_PARAMETERS APPSIGNAL_ECTO_REPOS
+    APPSIGNAL_FILTER_ATTRIBUTES APPSIGNAL_FILTER_PARAMETERS
     APPSIGNAL_IGNORE_ACTIONS APPSIGNAL_IGNORE_ERRORS APPSIGNAL_IGNORE_LOGS
     APPSIGNAL_IGNORE_NAMESPACES APPSIGNAL_DNS_SERVERS
     APPSIGNAL_FILTER_SESSION_DATA APPSIGNAL_REQUEST_HEADERS APPSIGNAL_RESPONSE_HEADERS
   )
+  @module_list_keys ~w(APPSIGNAL_ECTO_REPOS)
   @float_keys ~w(APPSIGNAL_CPU_COUNT)
 
   @doc false
@@ -442,6 +445,7 @@ defmodule Appsignal.Config do
       bool: @bool_keys,
       atom: @atom_keys,
       string_list: @string_list_keys,
+      module_list: @module_list_keys,
       float: @float_keys
     ]
   end
@@ -455,7 +459,8 @@ defmodule Appsignal.Config do
     |> load_environment(@bool_keys, &true?(&1))
     |> load_environment(@atom_keys, &String.to_atom(&1))
     |> load_environment(@string_list_keys, &String.split(&1, ","))
-    |> load_environment(@float_keys, &String.to_float(&1))
+    |> load_environment(@module_list_keys, &parse_module_list(&1))
+    |> load_float_environment(@float_keys)
   end
 
   defp load_environment(config, list, converter) do
@@ -469,6 +474,51 @@ defmodule Appsignal.Config do
         Map.put(cfg, @env_to_key_mapping[key], converter.(value))
       end
     end)
+  end
+
+  defp load_float_environment(config, list) do
+    Enum.reduce(list, config, fn key, cfg ->
+      case parse_float_environment(key) do
+        {:ok, float} -> Map.put(cfg, @env_to_key_mapping[key], float)
+        _ -> cfg
+      end
+    end)
+  end
+
+  defp warn_about_invalid_float_environment do
+    Enum.each(@float_keys, fn key ->
+      case parse_float_environment(key) do
+        {:error, value} ->
+          Appsignal.IntegrationLogger.warn(
+            "Ignoring invalid value #{inspect(value)} for the #{key} environment " <>
+              ~s(variable. Expected a number, such as "2" or "1.5".)
+          )
+
+        _ ->
+          :ok
+      end
+    end)
+  end
+
+  defp parse_float_environment(key) do
+    value = System.get_env(key)
+
+    if empty?(value) do
+      :unset
+    else
+      case Float.parse(String.trim(value)) do
+        {float, ""} -> {:ok, float}
+        _ -> {:error, value}
+      end
+    end
+  end
+
+  defp parse_module_list(value) do
+    value
+    |> String.split(",")
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.map(&Module.concat([&1]))
   end
 
   defp runtime_config do
