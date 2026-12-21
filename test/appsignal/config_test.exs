@@ -6,6 +6,7 @@ defmodule Appsignal.ConfigTest do
   use ExUnit.Case
   import AppsignalTest.Utils
   import ExUnit.CaptureIO
+  import ExUnit.CaptureLog
   alias Appsignal.{Config, Nif}
 
   setup do
@@ -800,6 +801,25 @@ defmodule Appsignal.ConfigTest do
                %{"APPSIGNAL_CPU_COUNT" => "1.5"},
                &init_config/0
              ) == default_configuration() |> Map.put(:cpu_count, 1.5)
+    end
+
+    test "cpu_count as a whole number" do
+      assert with_env(
+               %{"APPSIGNAL_CPU_COUNT" => "2"},
+               &init_config/0
+             ) == default_configuration() |> Map.put(:cpu_count, 2.0)
+    end
+
+    test "invalid cpu_count" do
+      log =
+        capture_log(fn ->
+          assert with_env(
+                   %{"APPSIGNAL_CPU_COUNT" => "two"},
+                   &init_config/0
+                 ) == default_configuration()
+        end)
+
+      assert log =~ ~s(Ignoring invalid value "two" for the APPSIGNAL_CPU_COUNT environment)
     end
 
     test "debug" do

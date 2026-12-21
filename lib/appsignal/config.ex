@@ -397,7 +397,7 @@ defmodule Appsignal.Config do
     |> load_environment(@bool_keys, &true?(&1))
     |> load_environment(@atom_keys, &String.to_atom(&1))
     |> load_environment(@string_list_keys, &String.split(&1, ","))
-    |> load_environment(@float_keys, &String.to_float(&1))
+    |> load_float_environment(@float_keys)
   end
 
   defp load_environment(config, list, converter) do
@@ -409,6 +409,29 @@ defmodule Appsignal.Config do
         cfg
       else
         Map.put(cfg, @env_to_key_mapping[key], converter.(value))
+      end
+    end)
+  end
+
+  defp load_float_environment(config, list) do
+    Enum.reduce(list, config, fn key, cfg ->
+      value = System.get_env(key)
+
+      if empty?(value) do
+        cfg
+      else
+        case Float.parse(String.trim(value)) do
+          {float, ""} ->
+            Map.put(cfg, @env_to_key_mapping[key], float)
+
+          _ ->
+            Logger.warning(
+              "Ignoring invalid value #{inspect(value)} for the #{key} environment " <>
+                ~s(variable. Expected a number, such as "2" or "1.5".)
+            )
+
+            cfg
+        end
       end
     end)
   end
