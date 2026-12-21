@@ -1482,6 +1482,29 @@ defmodule Appsignal.ConfigTest do
     end
 
     @tag :skip_env_test_no_nif
+    test "writes a single otp_app to env" do
+      with_config(%{otp_app: :shop}, fn ->
+        write_to_environment()
+        assert Nif.env_get("_APPSIGNAL_OTP_APP") == ~c"shop"
+      end)
+    end
+
+    @tag :skip_env_test_no_nif
+    test "writes a list of otp_apps to env" do
+      with_config(%{otp_app: [:shop, :shop_web]}, fn ->
+        write_to_environment()
+        assert Nif.env_get("_APPSIGNAL_OTP_APP") == ~c"shop,shop_web"
+      end)
+    end
+
+    test "writes otp_app to env if unset" do
+      with_config(%{otp_app: nil}, fn ->
+        write_to_environment()
+        assert Nif.env_get("_APPSIGNAL_OTP_APP") == ~c""
+      end)
+    end
+
+    @tag :skip_env_test_no_nif
     test "handles atom fields as strings" do
       with_config(
         %{
