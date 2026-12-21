@@ -90,6 +90,11 @@ defmodule Appsignal.TransmitterTest do
 
       assert {:error, %ArgumentError{}} = Transmitter.request(:post, "https://example.com")
     end
+
+    test "connects to a plain HTTP URL" do
+      assert {:error, %{reason: :econnrefused}} =
+               Transmitter.request(:post, "http://127.0.0.1:#{unused_port()}")
+    end
   end
 
   describe "pool_options/0" do
@@ -112,10 +117,7 @@ defmodule Appsignal.TransmitterTest do
       end
 
       if System.otp_release() >= "21" do
-        assert ssl_options[:customize_hostname_check] == [
-                 match_fun: :public_key.pkix_verify_hostname_match_fun(:https)
-               ]
-
+        refute Keyword.has_key?(ssl_options, :customize_hostname_check)
         refute Keyword.has_key?(ssl_options, :verify_fun)
       else
         assert match?(
@@ -151,5 +153,12 @@ defmodule Appsignal.TransmitterTest do
                  ~r/\[warn(ing)?\](\s{1,2})Ignoring non-existing or unreadable ca_file_path \(test\/fixtures\/does_not_exist\.pem\): :enoent/
       end)
     end
+  end
+
+  defp unused_port do
+    {:ok, socket} = :gen_tcp.listen(0, [])
+    {:ok, port} = :inet.port(socket)
+    :ok = :gen_tcp.close(socket)
+    port
   end
 end
