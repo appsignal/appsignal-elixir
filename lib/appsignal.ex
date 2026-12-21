@@ -43,7 +43,7 @@ defmodule Appsignal do
           {Appsignal.Monitor, []},
           {Appsignal.Probes, []},
           {Appsignal.CheckIn.Scheduler, []},
-          {Finch, name: AppsignalFinch, pools: %{default: Appsignal.Transmitter.pool_options()}}
+          {Appsignal.Transmitter, []}
         ]
 
     result = Supervisor.start_link(children, strategy: :one_for_one, name: Appsignal.Supervisor)
