@@ -968,8 +968,23 @@ defmodule Appsignal.ConfigTest do
              ) ==
                default_configuration()
                |> Map.put(:ecto_repos, [
-                 "AppsignalPhoenixExample.RepoOne",
-                 "AppsignalPhoenixExample.RepoTwo"
+                 AppsignalPhoenixExample.RepoOne,
+                 AppsignalPhoenixExample.RepoTwo
+               ])
+    end
+
+    test "ecto_repos with spaces and a trailing comma" do
+      assert with_env(
+               %{
+                 "APPSIGNAL_ECTO_REPOS" =>
+                   " AppsignalPhoenixExample.RepoOne , AppsignalPhoenixExample.RepoTwo,"
+               },
+               &init_config/0
+             ) ==
+               default_configuration()
+               |> Map.put(:ecto_repos, [
+                 AppsignalPhoenixExample.RepoOne,
+                 AppsignalPhoenixExample.RepoTwo
                ])
     end
 

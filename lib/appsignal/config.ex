@@ -430,11 +430,12 @@ defmodule Appsignal.Config do
   )
   @atom_keys ~w(APPSIGNAL_APP_ENV APPSIGNAL_OTP_APP)
   @string_list_keys ~w(
-    APPSIGNAL_FILTER_ATTRIBUTES APPSIGNAL_FILTER_PARAMETERS APPSIGNAL_ECTO_REPOS
+    APPSIGNAL_FILTER_ATTRIBUTES APPSIGNAL_FILTER_PARAMETERS
     APPSIGNAL_IGNORE_ACTIONS APPSIGNAL_IGNORE_ERRORS APPSIGNAL_IGNORE_LOGS
     APPSIGNAL_IGNORE_NAMESPACES APPSIGNAL_DNS_SERVERS
     APPSIGNAL_FILTER_SESSION_DATA APPSIGNAL_REQUEST_HEADERS APPSIGNAL_RESPONSE_HEADERS
   )
+  @module_list_keys ~w(APPSIGNAL_ECTO_REPOS)
   @float_keys ~w(APPSIGNAL_CPU_COUNT)
 
   @doc false
@@ -444,6 +445,7 @@ defmodule Appsignal.Config do
       bool: @bool_keys,
       atom: @atom_keys,
       string_list: @string_list_keys,
+      module_list: @module_list_keys,
       float: @float_keys
     ]
   end
@@ -457,6 +459,7 @@ defmodule Appsignal.Config do
     |> load_environment(@bool_keys, &true?(&1))
     |> load_environment(@atom_keys, &String.to_atom(&1))
     |> load_environment(@string_list_keys, &String.split(&1, ","))
+    |> load_environment(@module_list_keys, &parse_module_list(&1))
     |> load_float_environment(@float_keys)
   end
 
@@ -508,6 +511,14 @@ defmodule Appsignal.Config do
         _ -> {:error, value}
       end
     end
+  end
+
+  defp parse_module_list(value) do
+    value
+    |> String.split(",")
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.map(&Module.concat([&1]))
   end
 
   defp runtime_config do
