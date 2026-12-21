@@ -68,6 +68,17 @@ defmodule AppsignalSpanTest do
     end
   end
 
+  describe ".create_root/2, with a list of OTP apps" do
+    test "sets the OTP apps as one attribute" do
+      with_config(%{otp_app: [:shop, :shop_web]}, fn ->
+        %Span{reference: reference} = Span.create_root("http_request", self())
+
+        assert [{^reference, "appsignal.config.otp_app", "shop,shop_web"}] =
+                 Test.Nif.get!(:set_span_attribute_string)
+      end)
+    end
+  end
+
   describe ".create_root/2, without an otp_app" do
     setup :create_root_span
 

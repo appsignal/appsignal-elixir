@@ -1009,6 +1009,13 @@ defmodule Appsignal.ConfigTest do
              ) == default_configuration() |> Map.put(:otp_app, :appsignal_phoenix_example)
     end
 
+    test "otp_app with a list of apps" do
+      assert with_env(
+               %{"APPSIGNAL_OTP_APP" => "shop, shop_web"},
+               &init_config/0
+             ) == default_configuration() |> Map.put(:otp_app, [:shop, :shop_web])
+    end
+
     test "name" do
       assert with_env(
                %{"APPSIGNAL_APP_NAME" => "AppSignal test suite app"},

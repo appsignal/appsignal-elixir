@@ -382,7 +382,8 @@ defmodule Appsignal.Config do
     APPSIGNAL_INSTRUMENT_BROADWAY APPSIGNAL_INSTRUMENT_ECTO APPSIGNAL_INSTRUMENT_FINCH
     APPSIGNAL_INSTRUMENT_OBAN APPSIGNAL_INSTRUMENT_TESLA
   )
-  @atom_keys ~w(APPSIGNAL_APP_ENV APPSIGNAL_OTP_APP)
+  @atom_keys ~w(APPSIGNAL_APP_ENV)
+  @atom_list_keys ~w(APPSIGNAL_OTP_APP)
   @string_list_keys ~w(
     APPSIGNAL_FILTER_PARAMETERS APPSIGNAL_ECTO_REPOS
     APPSIGNAL_IGNORE_ACTIONS APPSIGNAL_IGNORE_ERRORS APPSIGNAL_IGNORE_LOGS
@@ -396,6 +397,7 @@ defmodule Appsignal.Config do
     |> load_environment(@string_keys, & &1)
     |> load_environment(@bool_keys, &true?(&1))
     |> load_environment(@atom_keys, &String.to_atom(&1))
+    |> load_environment(@atom_list_keys, &atom_or_atom_list/1)
     |> load_environment(@string_list_keys, &String.split(&1, ","))
     |> load_environment(@float_keys, &String.to_float(&1))
   end
@@ -411,6 +413,18 @@ defmodule Appsignal.Config do
         Map.put(cfg, @env_to_key_mapping[key], converter.(value))
       end
     end)
+  end
+
+  defp atom_or_atom_list(value) do
+    value
+    |> String.split(",")
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.map(&String.to_atom/1)
+    |> case do
+      [atom] -> atom
+      atoms -> atoms
+    end
   end
 
   defp runtime_config do

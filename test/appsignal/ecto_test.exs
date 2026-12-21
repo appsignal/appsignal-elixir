@@ -29,6 +29,30 @@ defmodule Appsignal.EctoTest do
     assert attached?([:appsignal, :test, :repo_two, :query])
   end
 
+  test "attach/0 attaches to the repos of each OTP app" do
+    on_exit(&Ecto.attach/0)
+    Application.put_env(:appsignal_test_shop, :ecto_repos, [Appsignal.Test.ShopRepo])
+    Application.put_env(:appsignal_test_shop_web, :ecto_repos, [Appsignal.Test.ShopWebRepo])
+
+    Application.put_env(:appsignal_test_shop_web, Appsignal.Test.ShopWebRepo,
+      telemetry_prefix: [:shop_web_repo]
+    )
+
+    on_exit(fn ->
+      Application.delete_env(:appsignal_test_shop, :ecto_repos)
+      Application.delete_env(:appsignal_test_shop_web, :ecto_repos)
+      Application.delete_env(:appsignal_test_shop_web, Appsignal.Test.ShopWebRepo)
+    end)
+
+    with_config(
+      %{otp_app: [:appsignal_test_shop, :appsignal_test_shop_web], ecto_repos: nil},
+      &Ecto.attach/0
+    )
+
+    assert attached?([:appsignal, :test, :shop_repo, :query])
+    assert attached?([:shop_web_repo, :query])
+  end
+
   test "attach/0 detaches from the repos no longer in the configuration" do
     on_exit(&Ecto.attach/0)
 
