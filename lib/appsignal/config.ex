@@ -99,7 +99,8 @@ defmodule Appsignal.Config do
   defp skip_session_data_backwards_compatibility(config, skip_session_data) do
     IO.warn(
       "appsignal: Deprecation warning: The `skip_session_data` config option is " <>
-        "deprecated. Please use `send_session_data` instead."
+        "deprecated. Please use `send_session_data` instead.",
+      []
     )
 
     if Map.has_key?(config, :send_session_data) do
@@ -603,7 +604,7 @@ defmodule Appsignal.Config do
         Path.join(log_path, @log_filename)
 
       false ->
-        IO.warn(log_file_path_warning_message(FileSystem.system_tmp_dir(), log_path))
+        IO.warn(log_file_path_warning_message(FileSystem.system_tmp_dir(), log_path), [])
         log_file_path_tmp_location(log_path)
     end
   end
@@ -613,7 +614,8 @@ defmodule Appsignal.Config do
       extension when extension != "" ->
         IO.warn(
           "appsignal: Deprecation warning: File names are no longer supported in the " <>
-            "'log_path' config option. Changing the filename to '#{@log_filename}'."
+            "'log_path' config option. Changing the filename to '#{@log_filename}'.",
+          []
         )
 
         Path.dirname(user_path)
@@ -629,7 +631,7 @@ defmodule Appsignal.Config do
     if FileSystem.writable?(system_tmp_dir) do
       Path.join(system_tmp_dir, @log_filename)
     else
-      IO.warn(log_file_path_warning_message(system_tmp_dir, log_path))
+      IO.warn(log_file_path_warning_message(system_tmp_dir, log_path), [])
       nil
     end
   end
