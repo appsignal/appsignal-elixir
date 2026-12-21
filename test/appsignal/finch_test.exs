@@ -101,14 +101,10 @@ if Appsignal.Dependencies.present?(:plug_cowboy) do
       end
 
       test "from the AppsignalFinch pool" do
-        # The AppsignalFinch pool connects with TLS options, so a plain HTTP
-        # request through it exits.
-        assert :badarg =
-                 catch_exit(
-                   instrumented(fn ->
-                     :get |> Finch.build(HTTPServer.url()) |> Finch.request(AppsignalFinch)
-                   end)
-                 )
+        instrumented(fn ->
+          assert {:ok, %Finch.Response{status: 200}} =
+                   :get |> Finch.build(HTTPServer.url()) |> Finch.request(AppsignalFinch)
+        end)
 
         assert [%{"name" => "parent"}] = spans()
       end
