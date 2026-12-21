@@ -56,6 +56,9 @@ defmodule Appsignal.Span do
       nil ->
         span
 
+      [] ->
+        span
+
       otp_app ->
         set_attribute(span, "appsignal.config.otp_app", Enum.join(List.wrap(otp_app), ","))
     end
