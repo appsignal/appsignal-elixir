@@ -68,4 +68,14 @@ defmodule Appsignal.Logger.BackendTest do
 
     assert [{"phoenix", 3, 1, "foo bar baz", _}] = Appsignal.Test.Nif.get!(:log)
   end
+
+  test "handle_event/2 replaces invalid UTF-8" do
+    Appsignal.Logger.Backend.handle_event(
+      {:info, self(), {Logger, ["foo ", <<0xFF>>], {{2023, 2, 23}, {14, 25, 56, 241}}, []}},
+      group: "phoenix"
+    )
+
+    message = "foo " <> <<0xFFFD::utf8>>
+    assert [{"phoenix", 3, 3, ^message, _}] = Appsignal.Test.Nif.get!(:log)
+  end
 end

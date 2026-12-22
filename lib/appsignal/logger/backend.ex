@@ -1,6 +1,8 @@
 defmodule Appsignal.Logger.Backend do
   @behaviour :gen_event
 
+  alias Appsignal.Utils.Chardata
+
   def init({__MODULE__, options}) do
     {:ok, Keyword.merge([group: "app", format: :plaintext], options)}
   end
@@ -9,7 +11,7 @@ defmodule Appsignal.Logger.Backend do
     Appsignal.Logger.log(
       level,
       options[:group],
-      IO.chardata_to_string(message),
+      Chardata.to_valid_string(message),
       Enum.into(metadata, %{}),
       options[:format]
     )
