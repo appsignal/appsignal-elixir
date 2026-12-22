@@ -1,6 +1,8 @@
 defmodule Appsignal.Utils.Chardata do
   @moduledoc false
 
+  alias Appsignal.Utils.UTF8
+
   @replacement <<0xFFFD::utf8>>
 
   @doc """
@@ -15,7 +17,7 @@ defmodule Appsignal.Utils.Chardata do
         string
 
       {_error_or_incomplete, valid, rest} ->
-        valid <> (rest |> encode() |> IO.iodata_to_binary() |> replace_invalid())
+        valid <> (rest |> encode() |> IO.iodata_to_binary() |> UTF8.replace_invalid())
     end
   end
 
@@ -29,10 +31,4 @@ defmodule Appsignal.Utils.Chardata do
     do: <<codepoint::utf8>>
 
   defp encode(codepoint) when is_integer(codepoint), do: @replacement
-
-  defp replace_invalid(binary) do
-    binary
-    |> String.chunk(:valid)
-    |> Enum.map_join(fn chunk -> if String.valid?(chunk), do: chunk, else: @replacement end)
-  end
 end
