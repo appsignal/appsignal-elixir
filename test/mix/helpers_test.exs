@@ -10,7 +10,6 @@ Application.put_env(:appsignal, :root_checker, FakeRoot)
 Application.put_env(:appsignal, :cached_build, FakeCachedBuild)
 Application.put_env(:appsignal, :report_writer, FakeReportWriter)
 Application.put_env(:appsignal, :installed_version, FakeInstalledVersion)
-Application.put_env(:appsignal, :download_cache, FakeDownloadCache)
 Application.put_env(:appsignal, :extension_dir, FakeExtensionDir)
 {_, _} = Code.eval_file("mix_helpers.exs")
 
@@ -29,8 +28,7 @@ defmodule Mix.Appsignal.HelperTest do
       fake_ldd: start_supervised!(FakeLdd),
       fake_cached_build: start_supervised!(FakeCachedBuild),
       fake_report_writer: start_supervised!(FakeReportWriter),
-      fake_installed_version: start_supervised!(FakeInstalledVersion),
-      fake_download_cache: start_supervised!(FakeDownloadCache)
+      fake_installed_version: start_supervised!(FakeInstalledVersion)
     ]
   end
 
@@ -252,6 +250,29 @@ defmodule Mix.Appsignal.HelperTest do
     end
   end
 
+  describe "install/0 with a downloaded archive" do
+    @tag :skip_env_test_no_nif
+    test "extracts the same bytes that passed the checksum verification", %{
+      fake_agent: fake_agent,
+      fake_finch: fake_finch,
+      fake_extractor: fake_extractor
+    } do
+      archive = "archive content"
+      checksum = :crypto.hash(:sha256, archive) |> Base.encode16(case: :lower)
+
+      FakeAgent.update(fake_agent, :triples, %{
+        "x86_64-linux" => %{checksum: checksum, filename: "agent.tar.gz"}
+      })
+
+      FakeFinchDownload.update(fake_finch, :response, {:ok, %{status: 200, body: archive}})
+
+      Mix.Appsignal.Helper.install()
+
+      assert FakeReportWriter.get_install_report()[:result][:status] == :success
+      assert FakeExtractor.get(fake_extractor, :last_archive) == archive
+    end
+  end
+
   describe "install/0 when download HTTP request fails" do
     @tag :skip_env_test_no_nif
     test "install.report has failed status with message", %{fake_finch: fake_finch} do
@@ -314,6 +335,22 @@ defmodule Mix.Appsignal.HelperTest do
   end
 
   describe "install/0 when checksum verification fails" do
+    @tag :skip_env_test_no_nif
+    test "does not extract the archive", %{
+      fake_finch: fake_finch,
+      fake_extractor: fake_extractor
+    } do
+      FakeFinchDownload.update(
+        fake_finch,
+        :response,
+        {:ok, %{status: 200, body: "wrong content"}}
+      )
+
+      Mix.Appsignal.Helper.install()
+
+      assert FakeExtractor.get(fake_extractor, :last_archive) == nil
+    end
+
     @tag :skip_env_test_no_nif
     test "install.report has failed status with checksum message", %{fake_finch: fake_finch} do
       FakeFinchDownload.update(
@@ -433,46 +470,6 @@ defmodule Mix.Appsignal.HelperTest do
     end
   end
 
-  describe "install/0 when the current version tarball is already in the download cache" do
-    @tag :skip_env_test_no_nif
-    test "install.report has success status with cached_in_tmp_dir source", %{
-      fake_download_cache: fake_download_cache
-    } do
-      FakeDownloadCache.update(fake_download_cache, :exists, true)
-
-      Mix.Appsignal.Helper.install()
-
-      report = FakeReportWriter.get_install_report()
-      assert report[:result][:status] == :success
-      assert report[:build][:source] == "cached_in_tmp_dir"
-    end
-
-    @tag :skip_env_test_no_nif
-    test "download.report has verified checksum and no download URL", %{
-      fake_download_cache: fake_download_cache
-    } do
-      FakeDownloadCache.update(fake_download_cache, :exists, true)
-
-      Mix.Appsignal.Helper.install()
-
-      report = FakeReportWriter.get_download_report()
-      assert report[:download][:checksum] == "verified"
-      assert report[:download][:download_url] == nil
-    end
-
-    @tag :skip_env_test_no_nif
-    test "does not make an HTTP request", %{
-      fake_download_cache: fake_download_cache,
-      fake_finch: fake_finch
-    } do
-      FakeDownloadCache.update(fake_download_cache, :exists, true)
-
-      Mix.Appsignal.Helper.install()
-
-      assert FakeFinchDownload.get(fake_finch, :last_request) == nil
-    end
-  end
-
   describe "install/0 when extension is already cached in priv_dir" do
     @tag :skip_env_test_no_nif
     test "install.report has success status with cached_in_priv_dir source", %{
@@ -494,6 +491,37 @@ defmodule Mix.Appsignal.HelperTest do
       Mix.Appsignal.Helper.install()
 
       assert FakeReportWriter.get_download_report() == nil
+    end
+  end
+
+  describe "Extractor.extract/2" do
+    test "extracts the archive into the directory and keeps the file modes" do
+      dir = make_tmp_dir()
+      source_dir = make_tmp_dir()
+      source = Path.join(source_dir, "appsignal-agent")
+      File.write!(source, "agent")
+      File.chmod!(source, 0o755)
+      archive_path = Path.join(source_dir, "agent.tar.gz")
+
+      :ok =
+        :erl_tar.create(
+          String.to_charlist(archive_path),
+          [{~c"appsignal-agent", String.to_charlist(source)}],
+          [:compressed]
+        )
+
+      assert Mix.Appsignal.Helper.Extractor.extract(File.read!(archive_path), dir) == :ok
+
+      extracted = Path.join(dir, "appsignal-agent")
+      assert File.read!(extracted) == "agent"
+      assert Bitwise.band(File.stat!(extracted).mode, 0o777) == 0o755
+    end
+
+    test "returns an error when the archive is invalid" do
+      assert {:error, message} =
+               Mix.Appsignal.Helper.Extractor.extract("not an archive", make_tmp_dir())
+
+      assert message =~ "Extracting of agent archive failed!"
     end
   end
 
