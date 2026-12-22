@@ -1,4 +1,6 @@
 defmodule Appsignal.Logger.Handler do
+  alias Appsignal.Utils.Chardata
+
   def log(
         %{
           meta: metadata,
@@ -15,7 +17,7 @@ defmodule Appsignal.Logger.Handler do
     Appsignal.Logger.log(
       level,
       group,
-      IO.chardata_to_string(formatter.format(event, formatter_config)),
+      Chardata.to_valid_string(formatter.format(event, formatter_config)),
       Enum.into(metadata, %{}),
       format
     )
