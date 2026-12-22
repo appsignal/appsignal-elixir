@@ -137,7 +137,8 @@ defmodule Appsignal.Ecto do
   end
 
   defp repo_otp_app(otp_apps, repo) do
-    Enum.find(otp_apps, List.first(otp_apps), &Application.get_env(&1, repo))
+    Enum.find(otp_apps, &Keyword.has_key?(Application.get_env(&1, repo, []), :telemetry_prefix)) ||
+      Enum.find(otp_apps, List.first(otp_apps), &Application.get_env(&1, repo))
   end
 
   defp telemetry_prefix(otp_app, repo) do
