@@ -117,8 +117,7 @@ defmodule Appsignal.Ecto do
       |> List.wrap()
 
     otp_apps
-    |> repos()
-    |> Enum.map(&{repo_otp_app(otp_apps, &1), &1})
+    |> configured_repos()
     |> Kernel.++(registered())
     |> Enum.map(fn {otp_app, repo} -> query_event(otp_app, repo) end)
     |> Enum.uniq()
@@ -129,11 +128,14 @@ defmodule Appsignal.Ecto do
 
   defp query_event(otp_app, repo), do: telemetry_prefix(otp_app, repo) ++ [:query]
 
-  defp repos(otp_apps) do
-    Application.get_env(:appsignal, :config, %{})[:ecto_repos] ||
-      otp_apps
-      |> Enum.flat_map(&(Application.get_env(&1, :ecto_repos) || []))
-      |> Enum.uniq()
+  defp configured_repos(otp_apps) do
+    case Application.get_env(:appsignal, :config, %{})[:ecto_repos] do
+      nil ->
+        for app <- otp_apps, repo <- Application.get_env(app, :ecto_repos) || [], do: {app, repo}
+
+      repos ->
+        Enum.map(repos, &{repo_otp_app(otp_apps, &1), &1})
+    end
   end
 
   defp repo_otp_app(otp_apps, repo) do
