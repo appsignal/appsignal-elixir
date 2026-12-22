@@ -30,11 +30,6 @@ defmodule Mix.Appsignal.Helper do
                        :installed_version,
                        Mix.Appsignal.Helper.InstalledVersion
                      )
-  @download_cache Application.compile_env(
-                    :appsignal,
-                    :download_cache,
-                    Mix.Appsignal.Helper.DownloadCache
-                  )
   @extension_dir Application.compile_env(
                    :appsignal,
                    :extension_dir,
@@ -139,10 +134,10 @@ defmodule Mix.Appsignal.Helper do
     report = merge_report(report, %{download: %{checksum: "unverified"}})
 
     case download_package(arch_config, report) do
-      {:ok, {filename, report}} ->
-        case verify_download_package(filename, arch_config[:checksum], report) do
-          {:ok, {filename, report}} ->
-            case extract_package(filename) do
+      {:ok, {archive, report}} ->
+        case verify_download_package(archive, arch_config[:checksum], report) do
+          {:ok, report} ->
+            case extract_package(archive) do
               :ok ->
                 compile(report)
 
@@ -160,51 +155,41 @@ defmodule Mix.Appsignal.Helper do
   end
 
   defp download_package(arch_config, report) do
-    version = @agent.version()
     filename = arch_config[:filename]
 
     @extension_dir.prepare!(priv_dir())
 
-    local_filename = Path.join(tmp_dir(), "appsignal-agent-#{version}.tar.gz")
+    Mix.shell().info("Downloading agent release")
 
-    case @download_cache.exists?(local_filename) do
-      true ->
-        {:ok, {local_filename, merge_report(report, %{build: %{source: "cached_in_tmp_dir"}})}}
+    {:ok, pid} =
+      @finch.start_link(
+        name: AppsignalFinchDownload,
+        pools: %{default: [conn_opts: download_conn_opts()]}
+      )
 
-      false ->
-        Mix.shell().info("Downloading agent release")
+    try do
+      case do_download_file!(filename, @agent.mirrors()) do
+        {{:ok, archive}, url} ->
+          {:ok, {archive, merge_report(report, %{download: %{download_url: url}})}}
 
-        {:ok, pid} =
-          @finch.start_link(
-            name: AppsignalFinchDownload,
-            pools: %{default: [conn_opts: download_conn_opts()]}
-          )
-
-        try do
-          case do_download_file!(filename, local_filename, @agent.mirrors()) do
-            {:ok, url} ->
-              {:ok, {local_filename, merge_report(report, %{download: %{download_url: url}})}}
-
-            {error, url} ->
-              {:error, {error, merge_report(report, %{download: %{download_url: url}})}}
-          end
-        after
-          Process.exit(pid, :normal)
-        end
+        {error, url} ->
+          {:error, {error, merge_report(report, %{download: %{download_url: url}})}}
+      end
+    after
+      Process.exit(pid, :normal)
     end
   end
 
-  defp verify_download_package(filename, expected_checksum, report) do
-    data = @download_cache.read!(filename)
-    calculated_checksum = :crypto.hash(:sha256, data) |> Base.encode16(case: :lower)
+  defp verify_download_package(archive, expected_checksum, report) do
+    calculated_checksum = :crypto.hash(:sha256, archive) |> Base.encode16(case: :lower)
 
     if calculated_checksum == expected_checksum do
-      {:ok, {filename, merge_report(report, %{download: %{checksum: "verified"}})}}
+      {:ok, merge_report(report, %{download: %{checksum: "verified"}})}
     else
       sub_report = %{download: %{checksum: "invalid"}}
 
       reason = """
-      Checksum verification of #{filename} failed!
+      Checksum verification of #{report[:download][:download_url]} failed!
       Calculated: #{calculated_checksum}
       Expected: #{expected_checksum}
       """
@@ -213,15 +198,15 @@ defmodule Mix.Appsignal.Helper do
     end
   end
 
-  defp do_download_file!(filename, local_filename, mirrors) do
+  defp do_download_file!(filename, mirrors) do
     Enum.reduce_while(mirrors, {1, []}, fn mirror, {acc, errors} ->
       version = @agent.version()
       url = build_download_url(mirror, version, filename)
-      result = do_download_file!(url, local_filename)
+      result = do_download_file!(url)
 
-      if result == :ok do
+      if match?({:ok, _}, result) do
         # Success on download
-        {:halt, {:ok, url}}
+        {:halt, {result, url}}
       else
         if length(mirrors) == acc do
           # All mirrors failed. Write error message detailing all failures
@@ -246,14 +231,14 @@ defmodule Mix.Appsignal.Helper do
     end)
   end
 
-  defp do_download_file!(url, local_filename) do
+  defp do_download_file!(url) do
     request =
       @finch.build(:get, url, [], "")
       |> @finch.request(AppsignalFinchDownload, [])
 
     case request do
       {:ok, %{status: 200, body: body}} ->
-        @download_cache.write(local_filename, body)
+        {:ok, body}
 
       response ->
         message = """
@@ -326,8 +311,8 @@ defmodule Mix.Appsignal.Helper do
     end
   end
 
-  defp extract_package(filename) do
-    @extractor.extract(filename, priv_dir())
+  defp extract_package(archive) do
+    @extractor.extract(archive, priv_dir())
   end
 
   defp compile(report) do
@@ -416,15 +401,6 @@ defmodule Mix.Appsignal.Helper do
 
   defp arch_key({arch, target}) do
     "#{arch}-#{target}"
-  end
-
-  defp tmp_dir do
-    Application.get_env(:appsignal, :tmp_dir) ||
-      case {File.dir?("/tmp"), File.stat("/tmp")} do
-        {true, {:ok, %{access: :write}}} -> "/tmp"
-        {true, {:ok, %{access: :read_write}}} -> "/tmp"
-        _ -> System.tmp_dir!()
-      end
   end
 
   defp priv_path(filename) do
@@ -701,12 +677,6 @@ defmodule Mix.Appsignal.Helper do
   defp serialize_report_value(value), do: inspect(value)
 end
 
-defmodule Mix.Appsignal.Helper.DownloadCache do
-  def exists?(path), do: File.exists?(path)
-  def write(path, body), do: File.write(path, body)
-  def read!(path), do: File.read!(path)
-end
-
 defmodule Mix.Appsignal.Helper.ExtensionDir do
   def prepare!(dir) do
     File.mkdir_p!(dir)
@@ -774,17 +744,13 @@ defmodule Mix.Appsignal.Helper.CachedBuild do
 end
 
 defmodule Mix.Appsignal.Helper.Extractor do
-  def extract(filename, dir) do
-    case System.cmd("tar", ["zxf", filename, "--no-same-owner"],
-           stderr_to_stdout: true,
-           cd: dir
-         ) do
-      {_, 0} ->
+  def extract(archive, dir) do
+    case :erl_tar.extract({:binary, archive}, [:compressed, {:cwd, String.to_charlist(dir)}]) do
+      :ok ->
         :ok
 
-      {result, _code} ->
-        IO.binwrite(result)
-        {:error, "Extracting of #{filename} failed!"}
+      {:error, reason} ->
+        {:error, "Extracting of agent archive failed! #{:erl_tar.format_error(reason)}"}
     end
   end
 end
