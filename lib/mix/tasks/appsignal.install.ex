@@ -33,7 +33,13 @@ defmodule Mix.Tasks.Appsignal.Install do
   end
 
   defp do_run([push_api_key]) do
-    config = %{otp_app: otp_app(), active: true, push_api_key: push_api_key, request_headers: []}
+    config = %{
+      otp_apps: List.wrap(otp_app()),
+      active: true,
+      push_api_key: push_api_key,
+      request_headers: []
+    }
+
     Application.put_env(:appsignal, :config, config)
     Appsignal.Config.initialize()
 
@@ -127,7 +133,8 @@ defmodule Mix.Tasks.Appsignal.Install do
     |> IO.puts()
   end
 
-  defp ask_for_app_name(%{otp_app: default}) do
+  defp ask_for_app_name(%{otp_apps: otp_apps}) do
+    default = List.first(otp_apps)
     name = ask_for_input("What is your application's name? [#{default}]")
 
     if String.length(name) < 1 do
@@ -168,7 +175,7 @@ defmodule Mix.Tasks.Appsignal.Install do
     Configuring with environment variables.
     Please put the following variables in your environment to configure AppSignal.
 
-      export APPSIGNAL_OTP_APP="#{config[:otp_app]}"
+      export APPSIGNAL_OTP_APPS="#{Enum.join(config[:otp_apps], ",")}"
       export APPSIGNAL_APP_NAME="#{config[:name]}"
       export APPSIGNAL_APP_ENV="prod"
       export APPSIGNAL_PUSH_API_KEY="#{config[:push_api_key]}"
@@ -260,7 +267,7 @@ defmodule Mix.Tasks.Appsignal.Install do
   # Contents for the config/appsignal.exs file.
   defp appsignal_config_file_contents(config) do
     options = """
-      otp_app: #{inspect(config[:otp_app])},
+      otp_apps: #{inspect(config[:otp_apps])},
       name: "#{config[:name]}",
       push_api_key: "#{config[:push_api_key]}",
       env: Mix.env
