@@ -151,12 +151,6 @@ defmodule AppsignalTest do
       assert log =~ "The metric name [:not_iodata] is not a string"
       assert log =~ "The metric name nil is not a string"
     end
-
-    defp capture_integration_log(function) do
-      start_supervised!(FakeFile)
-      function.()
-      Enum.map_join(FakeFile.all() ++ FakeIO.all(), "\n", &elem(&1, 1))
-    end
   end
 
   test "Agent environment variables" do

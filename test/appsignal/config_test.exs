@@ -6,7 +6,6 @@ defmodule Appsignal.ConfigTest do
   use ExUnit.Case
   import AppsignalTest.Utils
   import ExUnit.CaptureIO
-  import ExUnit.CaptureLog
   alias Appsignal.{Config, Nif}
 
   setup do
@@ -414,12 +413,15 @@ defmodule Appsignal.ConfigTest do
     end
 
     test "when something else" do
-      without_logger(fn ->
-        assert with_config(
-                 %{report_oban_errors: "foo"},
-                 &Config.report_oban_errors/0
-               ) == "all"
-      end)
+      log =
+        capture_integration_log(fn ->
+          assert with_config(
+                   %{report_oban_errors: "foo"},
+                   &Config.report_oban_errors/0
+                 ) == "all"
+        end)
+
+      assert log =~ ~s(Unknown value "foo" for report_oban_errors config option.)
     end
 
     test "when unset" do
@@ -738,10 +740,13 @@ defmodule Appsignal.ConfigTest do
     end
 
     test "working_dir_path" do
-      without_logger(fn ->
-        assert %{working_dir_path: "/tmp/appsignal"} =
-                 with_config(%{working_dir_path: "/tmp/appsignal"}, &init_config/0)
-      end)
+      log =
+        capture_integration_log(fn ->
+          assert %{working_dir_path: "/tmp/appsignal"} =
+                   with_config(%{working_dir_path: "/tmp/appsignal"}, &init_config/0)
+        end)
+
+      assert log =~ "'working_dir_path' is deprecated"
     end
 
     test "working_directory_path" do
@@ -812,7 +817,7 @@ defmodule Appsignal.ConfigTest do
 
     test "invalid cpu_count" do
       log =
-        capture_log(fn ->
+        capture_integration_log(fn ->
           assert with_env(
                    %{"APPSIGNAL_CPU_COUNT" => "two"},
                    &init_config/0
@@ -1127,12 +1132,15 @@ defmodule Appsignal.ConfigTest do
     end
 
     test "working_dir_path" do
-      without_logger(fn ->
-        assert with_env(
-                 %{"APPSIGNAL_WORKING_DIR_PATH" => "/tmp/appsignal"},
-                 &init_config/0
-               ) == default_configuration() |> Map.put(:working_dir_path, "/tmp/appsignal")
-      end)
+      log =
+        capture_integration_log(fn ->
+          assert with_env(
+                   %{"APPSIGNAL_WORKING_DIR_PATH" => "/tmp/appsignal"},
+                   &init_config/0
+                 ) == default_configuration() |> Map.put(:working_dir_path, "/tmp/appsignal")
+        end)
+
+      assert log =~ "'working_dir_path' is deprecated"
     end
 
     test "working_directory_path" do

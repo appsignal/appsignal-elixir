@@ -1,6 +1,4 @@
 defmodule Appsignal.Finch do
-  require Logger
-
   @tracer Application.compile_env(:appsignal, :appsignal_tracer, Appsignal.Tracer)
   @span Application.compile_env(:appsignal, :appsignal_span, Appsignal.Span)
 
@@ -23,7 +21,9 @@ defmodule Appsignal.Finch do
           :ok
 
         {_, {:error, _} = error} ->
-          Logger.warning("Appsignal.Finch not attached to #{inspect(event)}: #{inspect(error)}")
+          Appsignal.IntegrationLogger.warn(
+            "Appsignal.Finch not attached to #{inspect(event)}: #{inspect(error)}"
+          )
 
           error
       end

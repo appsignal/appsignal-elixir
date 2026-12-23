@@ -1,6 +1,4 @@
 defmodule Appsignal.Oban do
-  require Logger
-
   @tracer Application.compile_env(:appsignal, :appsignal_tracer, Appsignal.Tracer)
   @span Application.compile_env(:appsignal, :appsignal_span, Appsignal.Span)
   @appsignal Application.compile_env(:appsignal, :appsignal, Appsignal)
@@ -26,7 +24,9 @@ defmodule Appsignal.Oban do
           :ok
 
         {_, {:error, _} = error} ->
-          Logger.warning("Appsignal.Oban not attached to #{inspect(event)}: #{inspect(error)}")
+          Appsignal.IntegrationLogger.warn(
+            "Appsignal.Oban not attached to #{inspect(event)}: #{inspect(error)}"
+          )
 
           error
       end

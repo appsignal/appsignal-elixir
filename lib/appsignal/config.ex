@@ -3,8 +3,6 @@ defmodule Appsignal.Config do
   alias Appsignal.Nif
   alias Appsignal.Utils.FileSystem
 
-  require Logger
-
   @default_config %{
     active: false,
     debug: false,
@@ -59,16 +57,19 @@ defmodule Appsignal.Config do
     sources = Map.put(sources, :override, determine_overrides(merge_sources(sources)))
     config = merge_sources(sources)
 
-    if !empty?(config[:working_dir_path]) do
-      Logger.warning(fn ->
-        "'working_dir_path' is deprecated, please use " <>
-          "'working_directory_path' instead and specify the " <>
-          "full path to the working directory"
-      end)
-    end
-
     Application.put_env(:appsignal, :config_sources, sources)
     Application.put_env(:appsignal, :config, config)
+
+    warn_about_invalid_float_environment()
+
+    if !empty?(config[:working_dir_path]) do
+      Appsignal.IntegrationLogger.warn(
+        "'working_dir_path' is deprecated, please use " <>
+          "'working_directory_path' instead and specify the " <>
+          "full path to the working directory",
+        stderr: true
+      )
+    end
 
     case valid?() do
       true ->
@@ -245,7 +246,7 @@ defmodule Appsignal.Config do
             "all"
 
           unknown ->
-            Logger.warning(
+            Appsignal.IntegrationLogger.warn(
               "Unknown value #{inspect(unknown)} for report_oban_errors config " <>
                 ~s(option. Valid values are "discard", "none", "all". ) <>
                 ~s(Defaulting to "all".)
@@ -418,25 +419,39 @@ defmodule Appsignal.Config do
 
   defp load_float_environment(config, list) do
     Enum.reduce(list, config, fn key, cfg ->
-      value = System.get_env(key)
-
-      if empty?(value) do
-        cfg
-      else
-        case Float.parse(String.trim(value)) do
-          {float, ""} ->
-            Map.put(cfg, @env_to_key_mapping[key], float)
-
-          _ ->
-            Logger.warning(
-              "Ignoring invalid value #{inspect(value)} for the #{key} environment " <>
-                ~s(variable. Expected a number, such as "2" or "1.5".)
-            )
-
-            cfg
-        end
+      case parse_float_environment(key) do
+        {:ok, float} -> Map.put(cfg, @env_to_key_mapping[key], float)
+        _ -> cfg
       end
     end)
+  end
+
+  defp warn_about_invalid_float_environment do
+    Enum.each(@float_keys, fn key ->
+      case parse_float_environment(key) do
+        {:error, value} ->
+          Appsignal.IntegrationLogger.warn(
+            "Ignoring invalid value #{inspect(value)} for the #{key} environment " <>
+              ~s(variable. Expected a number, such as "2" or "1.5".)
+          )
+
+        _ ->
+          :ok
+      end
+    end)
+  end
+
+  defp parse_float_environment(key) do
+    value = System.get_env(key)
+
+    if empty?(value) do
+      :unset
+    else
+      case Float.parse(String.trim(value)) do
+        {float, ""} -> {:ok, float}
+        _ -> {:error, value}
+      end
+    end
   end
 
   defp parse_module_list(value) do

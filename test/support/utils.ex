@@ -8,6 +8,18 @@ defmodule AppsignalTest.Utils do
     :code.delete(mod)
   end
 
+  # Returns what the function logs through `Appsignal.IntegrationLogger`, to
+  # its log file and to stderr.
+  def capture_integration_log(function) do
+    _ = ExUnit.Callbacks.start_supervised(FakeFile)
+    _ = ExUnit.Callbacks.start_supervised(FakeIO)
+    function.()
+
+    files = Enum.map(FakeFile.all(), &elem(&1, 1))
+    io = Enum.map(FakeIO.all(), &elem(&1, 1))
+    Enum.join(Enum.reverse(files) ++ Enum.reverse(io), "\n")
+  end
+
   def with_frozen_environment(function) do
     environment = freeze_environment()
     result = function.()
