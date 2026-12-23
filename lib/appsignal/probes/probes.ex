@@ -1,7 +1,6 @@
 defmodule Appsignal.Probes do
   @moduledoc false
   use GenServer
-  require Logger
 
   @integration_logger Application.compile_env(
                         :appsignal,
@@ -27,9 +26,9 @@ defmodule Appsignal.Probes do
         GenServer.cast(__MODULE__, {:register, {name, probe, state}})
         :ok
       else
-        Logger.debug(fn ->
+        @integration_logger.debug(
           "Trying to register probe #{name}. Ignoring probe since it's not a function."
-        end)
+        )
 
         {:error, "Probe is not a function"}
       end
@@ -58,7 +57,9 @@ defmodule Appsignal.Probes do
 
   def handle_cast({:register, {name, probe, state}}, {probes, states}) do
     if Map.has_key?(probes, name) do
-      Logger.debug(fn -> "A probe with name '#{name}' already exists. Overriding that one." end)
+      @integration_logger.debug(
+        "A probe with name '#{name}' already exists. Overriding that one."
+      )
     end
 
     {:noreply,

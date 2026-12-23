@@ -1,6 +1,4 @@
 defmodule Appsignal.Absinthe do
-  require Logger
-
   @tracer Application.compile_env(:appsignal, :appsignal_tracer, Appsignal.Tracer)
   @span Application.compile_env(:appsignal, :appsignal_span, Appsignal.Span)
 
@@ -27,7 +25,7 @@ defmodule Appsignal.Absinthe do
           :ok
 
         {_, {:error, _} = error} ->
-          Logger.warning(
+          Appsignal.IntegrationLogger.warn(
             "Appsignal.Absinthe not attached to #{inspect(event)}: #{inspect(error)}"
           )
 
