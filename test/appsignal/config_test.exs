@@ -1564,6 +1564,7 @@ defmodule Appsignal.ConfigTest do
       assert Nif.env_get("_APPSIGNAL_IGNORE_LOGS") == ~c""
       assert Nif.env_get("_APPSIGNAL_IGNORE_NAMESPACES") == ~c""
       assert Nif.env_get("_APPSIGNAL_LOG_FILE_PATH") == ~c"/tmp/appsignal.log"
+      assert Nif.env_get("_APPSIGNAL_OTP_APPS") == ~c""
       assert Nif.env_get("_APPSIGNAL_WORKING_DIR_PATH") == ~c""
       assert Nif.env_get("_APPSIGNAL_WORKING_DIRECTORY_PATH") == ~c""
       assert Nif.env_get("_APPSIGNAL_RUNNING_IN_CONTAINER") == ~c""
@@ -1616,6 +1617,7 @@ defmodule Appsignal.ConfigTest do
           log_path: "/tmp",
           logging_endpoint: "https://push.staging.lol",
           name: "AppSignal test suite app",
+          otp_apps: [:my_app, :my_app_web],
           running_in_container: false,
           working_dir_path: "/tmp/appsignal-deprecated",
           working_directory_path: "/tmp/appsignal",
@@ -1659,6 +1661,7 @@ defmodule Appsignal.ConfigTest do
           assert Nif.env_get("_APPSIGNAL_LOG_LEVEL") == ~c"trace"
           assert Nif.env_get("_APPSIGNAL_LOG_FILE_PATH") == ~c"/tmp/appsignal.log"
           assert Nif.env_get("_APPSIGNAL_LOGGING_ENDPOINT") == ~c"https://push.staging.lol"
+          assert Nif.env_get("_APPSIGNAL_OTP_APPS") == ~c"my_app,my_app_web"
           assert Nif.env_get("_APPSIGNAL_PUSH_API_ENDPOINT") == ~c"https://push.staging.lol"
 
           assert Nif.env_get("_APPSIGNAL_PUSH_API_KEY") ==
@@ -1723,6 +1726,14 @@ defmodule Appsignal.ConfigTest do
       with_config(%{log_level: nil}, fn ->
         write_to_environment()
         assert Nif.env_get("_APPSIGNAL_LOG_LEVEL") == ~c"info"
+      end)
+    end
+
+    @tag :skip_env_test_no_nif
+    test "writes otp_app to env as one of the otp_apps" do
+      with_config(%{otp_apps: [:my_app], otp_app: :my_app_web}, fn ->
+        write_to_environment()
+        assert Nif.env_get("_APPSIGNAL_OTP_APPS") == ~c"my_app,my_app_web"
       end)
     end
 
