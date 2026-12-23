@@ -87,14 +87,14 @@ defmodule Appsignal.Ecto do
   end
 
   defp wanted_events do
-    otp_app =
+    otp_apps =
       :appsignal
       |> Application.get_env(:config, %{})
-      |> Map.get(:otp_app, nil)
+      |> Map.get(:otp_apps)
+      |> List.wrap()
 
-    otp_app
-    |> repos()
-    |> Enum.map(&{otp_app, &1})
+    otp_apps
+    |> configured_repos()
     |> Kernel.++(registered())
     |> Enum.map(fn {otp_app, repo} -> query_event(otp_app, repo) end)
     |> Enum.uniq()
@@ -105,10 +105,22 @@ defmodule Appsignal.Ecto do
 
   defp query_event(otp_app, repo), do: telemetry_prefix(otp_app, repo) ++ [:query]
 
-  defp repos(otp_app) do
-    Application.get_env(:appsignal, :config, %{})[:ecto_repos] ||
-      Application.get_env(otp_app, :ecto_repos) ||
-      []
+  defp configured_repos(otp_apps) do
+    case Application.get_env(:appsignal, :config, %{})[:ecto_repos] do
+      nil ->
+        for app <- otp_apps, repo <- Application.get_env(app, :ecto_repos) || [] do
+          owner = if Application.get_env(app, repo), do: app, else: repo_otp_app(otp_apps, repo)
+          {owner, repo}
+        end
+
+      repos ->
+        Enum.map(repos, &{repo_otp_app(otp_apps, &1), &1})
+    end
+  end
+
+  defp repo_otp_app(otp_apps, repo) do
+    Enum.find(otp_apps, &Keyword.has_key?(Application.get_env(&1, repo, []), :telemetry_prefix)) ||
+      Enum.find(otp_apps, List.first(otp_apps), &Application.get_env(&1, repo))
   end
 
   defp telemetry_prefix(otp_app, repo) do

@@ -480,6 +480,96 @@ if Appsignal.Dependencies.present?(:ecto_sql) do
       end
     end
 
+    describe "attaching the :telemetry handlers, with multiple OTP apps" do
+      setup do
+        on_exit(fn ->
+          for app <- [:appsignal_test_shop, :appsignal_test_shop_web] do
+            for {key, _} <- Application.get_all_env(app), do: Application.delete_env(app, key)
+          end
+
+          Appsignal.Ecto.attach()
+        end)
+      end
+
+      test "attaches to the repos of each OTP app with attach/0" do
+        Application.put_env(:appsignal_test_shop, :ecto_repos, [Appsignal.Test.ShopRepo])
+        Application.put_env(:appsignal_test_shop_web, :ecto_repos, [Appsignal.Test.ShopWebRepo])
+
+        Application.put_env(:appsignal_test_shop_web, Appsignal.Test.ShopWebRepo,
+          telemetry_prefix: [:shop_web_repo]
+        )
+
+        with_config(
+          %{otp_apps: [:appsignal_test_shop, :appsignal_test_shop_web]},
+          &Appsignal.Ecto.attach/0
+        )
+
+        assert attached?(Appsignal.Ecto, [:appsignal, :test, :shop_repo, :query])
+        assert attached?(Appsignal.Ecto, [:shop_web_repo, :query])
+      end
+
+      test "reads the telemetry prefix from the OTP app that lists the repo" do
+        Application.put_env(:appsignal_test_shop, :ecto_repos, [Appsignal.Test.ShopRepo])
+
+        Application.put_env(:appsignal_test_shop_web, Appsignal.Test.ShopRepo,
+          telemetry_prefix: [:shop_web_db]
+        )
+
+        Application.put_env(:appsignal_test_shop, Appsignal.Test.ShopRepo,
+          telemetry_prefix: [:shop_db]
+        )
+
+        apps = [:appsignal_test_shop, :appsignal_test_shop_web]
+
+        for otp_apps <- [apps, Enum.reverse(apps)] do
+          with_config(%{otp_apps: otp_apps}, &Appsignal.Ecto.attach/0)
+
+          assert attached?(Appsignal.Ecto, [:shop_db, :query])
+          refute attached?(Appsignal.Ecto, [:shop_web_db, :query])
+        end
+      end
+
+      test "reads the telemetry prefix from the OTP app that configures a listed repo" do
+        Application.put_env(:appsignal_test_shop, :ecto_repos, [Appsignal.Test.ShopRepo])
+        Application.put_env(:appsignal_test_shop_web, :ecto_repos, [Appsignal.Test.ShopRepo])
+
+        Application.put_env(:appsignal_test_shop, Appsignal.Test.ShopRepo,
+          telemetry_prefix: [:shop_db]
+        )
+
+        with_config(
+          %{otp_apps: [:appsignal_test_shop_web, :appsignal_test_shop]},
+          &Appsignal.Ecto.attach/0
+        )
+
+        assert attached?(Appsignal.Ecto, [:shop_db, :query])
+        refute attached?(Appsignal.Ecto, [:appsignal, :test, :shop_repo, :query])
+      end
+
+      test "reads the telemetry prefix of a repo in ecto_repos from the OTP app that sets it" do
+        Application.put_env(:appsignal_test_shop, Appsignal.Test.ShopRepo,
+          telemetry_prefix: [:shop_db]
+        )
+
+        with_config(
+          %{
+            otp_apps: [:appsignal_test_shop_web, :appsignal_test_shop],
+            ecto_repos: [Appsignal.Test.ShopRepo]
+          },
+          &Appsignal.Ecto.attach/0
+        )
+
+        assert attached?(Appsignal.Ecto, [:shop_db, :query])
+      end
+
+      test "attaches to no repos without OTP apps" do
+        Appsignal.Ecto.attach()
+        with_config(%{otp_apps: []}, &Appsignal.Ecto.attach/0)
+
+        refute attached?(Appsignal.Ecto, [:appsignal, :test, :repo, :query])
+      end
+    end
+
     describe "attaching the :telemetry handlers to a repo with attach/2" do
       test "records the queries of a repo that is not in the configuration" do
         Database.start(OtherRepo)
