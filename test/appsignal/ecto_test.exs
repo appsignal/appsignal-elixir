@@ -81,6 +81,30 @@ defmodule Appsignal.EctoTest do
     end
   end
 
+  test "attach/0 reads the telemetry prefix from the OTP app that configures a listed repo" do
+    on_exit(&Ecto.attach/0)
+    Application.put_env(:appsignal_test_shop, :ecto_repos, [Appsignal.Test.ShopRepo])
+    Application.put_env(:appsignal_test_shop_web, :ecto_repos, [Appsignal.Test.ShopRepo])
+
+    Application.put_env(:appsignal_test_shop, Appsignal.Test.ShopRepo,
+      telemetry_prefix: [:shop_db]
+    )
+
+    on_exit(fn ->
+      Application.delete_env(:appsignal_test_shop, :ecto_repos)
+      Application.delete_env(:appsignal_test_shop_web, :ecto_repos)
+      Application.delete_env(:appsignal_test_shop, Appsignal.Test.ShopRepo)
+    end)
+
+    with_config(
+      %{otp_apps: [:appsignal_test_shop_web, :appsignal_test_shop], ecto_repos: nil},
+      &Ecto.attach/0
+    )
+
+    assert attached?([:shop_db, :query])
+    refute attached?([:appsignal, :test, :shop_repo, :query])
+  end
+
   test "attach/0 reads the telemetry prefix of a repo in ecto_repos from the OTP app that sets it" do
     on_exit(&Ecto.attach/0)
 

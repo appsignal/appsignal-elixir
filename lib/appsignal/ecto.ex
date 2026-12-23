@@ -131,7 +131,10 @@ defmodule Appsignal.Ecto do
   defp configured_repos(otp_apps) do
     case Application.get_env(:appsignal, :config, %{})[:ecto_repos] do
       nil ->
-        for app <- otp_apps, repo <- Application.get_env(app, :ecto_repos) || [], do: {app, repo}
+        for app <- otp_apps, repo <- Application.get_env(app, :ecto_repos) || [] do
+          owner = if Application.get_env(app, repo), do: app, else: repo_otp_app(otp_apps, repo)
+          {owner, repo}
+        end
 
       repos ->
         Enum.map(repos, &{repo_otp_app(otp_apps, &1), &1})
