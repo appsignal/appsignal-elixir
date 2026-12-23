@@ -100,6 +100,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         push_api_key: "00000000-0000-0000-0000-000000000000",
         revision: "03bd9e",
         otp_app: :appsignal_test_app,
+        otp_apps: [:appsignal_test_app, :appsignal_test_app_web],
         service_name: "web",
         hostname: "app-1",
         filter_attributes: ["user.email"],
@@ -132,6 +133,12 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
                "appsignal.config.revision" => {:string_value, "03bd9e"},
                "appsignal.config.app_path" => {:string_value, File.cwd!()},
                "appsignal.config.otp_app" => {:string_value, "appsignal_test_app"},
+               "appsignal.config.otp_apps" =>
+                 {:array_value,
+                  [
+                    {:string_value, "appsignal_test_app"},
+                    {:string_value, "appsignal_test_app_web"}
+                  ]},
                "appsignal.config.language_integration" => {:string_value, @language_integration},
                "service.name" => {:string_value, "web"},
                "host.name" => {:string_value, "app-1"},
@@ -346,6 +353,8 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         push_api_key: "key",
         name: "",
         revision: nil,
+        otp_app: nil,
+        otp_apps: [],
         service_name: "",
         hostname: nil,
         filter_parameters: nil,
@@ -375,6 +384,39 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
                "appsignal.config.request_headers" => {:array_value, []},
                "appsignal.config.response_headers" => {:array_value, []}
              }
+    end
+
+    test "sends only the OTP app names it can read from otp_app and otp_apps" do
+      start(%{
+        collector_endpoint: HTTPServer.url(""),
+        push_api_key: "key",
+        otp_app: [:appsignal_test_app, :appsignal_test_app_web],
+        otp_apps: [:appsignal_test_app, nil, "", {:appsignal_test_app_web}, :appsignal_test_app]
+      })
+
+      export_span("exported span")
+      stop_sdk()
+
+      resource = resource(span_exports())
+
+      refute Map.has_key?(resource, "appsignal.config.otp_app")
+
+      assert resource["appsignal.config.otp_apps"] ==
+               {:array_value, [{:string_value, "appsignal_test_app"}]}
+    end
+
+    test "sends a single OTP app in otp_apps as a list" do
+      start(%{
+        collector_endpoint: HTTPServer.url(""),
+        push_api_key: "key",
+        otp_apps: :appsignal_test_app
+      })
+
+      export_span("exported span")
+      stop_sdk()
+
+      assert resource(span_exports())["appsignal.config.otp_apps"] ==
+               {:array_value, [{:string_value, "appsignal_test_app"}]}
     end
 
     test "sends the attributes the SDK detected, with its own in place of the same keys" do
