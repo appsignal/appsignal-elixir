@@ -29,7 +29,7 @@ if Mix.env() in [:bench, :test, :test_no_nif] do
   config :appsignal, appsignal_checkin_heartbeat_interval_milliseconds: 10
 
   config :appsignal, :config,
-    otp_app: :appsignal,
+    otp_apps: [:appsignal],
     push_api_key: "00000000-0000-0000-0000-000000000000",
     name: "AppSignal test suite app v0",
     env: "test",
