@@ -59,7 +59,8 @@ defmodule Appsignal.OpenTelemetry.Resource do
       {"appsignal.config.push_api_key", string(config[:push_api_key])},
       {"appsignal.config.revision", string(config[:revision]) || revision() || "unknown"},
       {"appsignal.config.app_path", app_path()},
-      {"appsignal.config.otp_app", string(config[:otp_app])},
+      {"appsignal.config.otp_app", otp_app(config[:otp_app])},
+      {"appsignal.config.otp_apps", otp_apps(config[:otp_apps])},
       {"appsignal.config.platform", platform()},
       {"appsignal.config.language_integration", "elixir-#{@version}"},
       {"service.name", string(config[:service_name]) || "app"},
@@ -108,6 +109,16 @@ defmodule Appsignal.OpenTelemetry.Resource do
   end
 
   defp header_names(value), do: list(value, &Config.normalize_header_name/1)
+
+  defp otp_app(value) when is_atom(value) or is_binary(value), do: string(value)
+  defp otp_app(_value), do: nil
+
+  defp otp_apps(value) do
+    case value |> List.wrap() |> Enum.map(&otp_app/1) |> Enum.reject(&is_nil/1) do
+      [] -> nil
+      names -> names |> Enum.uniq() |> List.to_tuple()
+    end
+  end
 
   defp boolean(value) do
     if blank?(value), do: nil, else: value == true

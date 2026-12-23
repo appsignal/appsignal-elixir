@@ -93,6 +93,7 @@ defmodule Appsignal.Config do
   defp determine_overrides(config) do
     %{}
     |> Map.merge(skip_session_data_backwards_compatibility(config, config[:skip_session_data]))
+    |> Map.merge(otp_app_backwards_compatibility(config, config[:otp_app]))
     |> Map.merge(:persistent_term.get(@overrides, %{}))
   end
 
@@ -126,6 +127,12 @@ defmodule Appsignal.Config do
     else
       %{:send_session_data => !skip_session_data}
     end
+  end
+
+  defp otp_app_backwards_compatibility(_config, nil), do: %{}
+
+  defp otp_app_backwards_compatibility(config, otp_app) do
+    %{otp_apps: Enum.uniq(List.wrap(config[:otp_apps]) ++ List.wrap(otp_app))}
   end
 
   @doc """
@@ -394,6 +401,7 @@ defmodule Appsignal.Config do
     "APPSIGNAL_LOGGING_ENDPOINT" => :logging_endpoint,
     "APPSIGNAL_NGINX_PORT" => :nginx_port,
     "APPSIGNAL_OTP_APP" => :otp_app,
+    "APPSIGNAL_OTP_APPS" => :otp_apps,
     "APPSIGNAL_PUSH_API_ENDPOINT" => :endpoint,
     "APPSIGNAL_PUSH_API_KEY" => :push_api_key,
     "APPSIGNAL_REPORT_OBAN_ERRORS" => :report_oban_errors,
@@ -430,6 +438,7 @@ defmodule Appsignal.Config do
     APPSIGNAL_INSTRUMENT_TESLA
   )
   @atom_keys ~w(APPSIGNAL_APP_ENV APPSIGNAL_OTP_APP)
+  @atom_list_keys ~w(APPSIGNAL_OTP_APPS)
   @string_list_keys ~w(
     APPSIGNAL_FILTER_ATTRIBUTES APPSIGNAL_FILTER_PARAMETERS
     APPSIGNAL_IGNORE_ACTIONS APPSIGNAL_IGNORE_ERRORS APPSIGNAL_IGNORE_LOGS
@@ -445,6 +454,7 @@ defmodule Appsignal.Config do
       string: @string_keys,
       bool: @bool_keys,
       atom: @atom_keys,
+      atom_list: @atom_list_keys,
       string_list: @string_list_keys,
       module_list: @module_list_keys,
       float: @float_keys
@@ -459,6 +469,7 @@ defmodule Appsignal.Config do
     |> load_environment(@string_keys, & &1)
     |> load_environment(@bool_keys, &true?(&1))
     |> load_environment(@atom_keys, &String.to_atom(&1))
+    |> load_environment(@atom_list_keys, &atom_list/1)
     |> load_environment(@string_list_keys, &String.split(&1, ","))
     |> load_environment(@module_list_keys, &parse_module_list(&1))
     |> load_float_environment(@float_keys)
@@ -520,6 +531,14 @@ defmodule Appsignal.Config do
     |> Enum.map(&String.trim/1)
     |> Enum.reject(&(&1 == ""))
     |> Enum.map(&Module.concat([&1]))
+  end
+
+  defp atom_list(value) do
+    value
+    |> String.split(",")
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.map(&String.to_atom/1)
   end
 
   defp runtime_config do
@@ -609,6 +628,7 @@ defmodule Appsignal.Config do
     Nif.env_put("_APPSIGNAL_LOG_LEVEL", to_string(log_level(config)))
     Nif.env_put("_APPSIGNAL_LOG_FILE_PATH", to_string(log_file_path()))
     Nif.env_put("_APPSIGNAL_LOGGING_ENDPOINT", config[:logging_endpoint] || "")
+    Nif.env_put("_APPSIGNAL_OTP_APPS", config[:otp_apps] |> List.wrap() |> Enum.join(","))
     Nif.env_put("_APPSIGNAL_PUSH_API_ENDPOINT", config[:endpoint] || "")
     Nif.env_put("_APPSIGNAL_PUSH_API_KEY", config[:push_api_key] || "")
 
