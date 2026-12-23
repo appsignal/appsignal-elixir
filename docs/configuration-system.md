@@ -66,6 +66,13 @@ The system handles both for backwards compatibility.
 - If both are set, `send_session_data` takes precedence
 - A deprecation warning is shown if `skip_session_data` is used
 
+### Backwards Compatibility: `otp_app`
+
+The `otp_app` option was deprecated in favor of `otp_apps`. It keeps working.
+
+- If `otp_app` is set, it is appended to `otp_apps`, without duplicates
+- `otp_app` itself is kept as it was set
+
 ## Validation
 
 Configuration is considered valid if it has a non-empty `push_api_key`.

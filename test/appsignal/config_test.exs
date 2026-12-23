@@ -685,9 +685,27 @@ defmodule Appsignal.ConfigTest do
                )
     end
 
+    test "otp_app" do
+      assert %{otp_app: :my_app, otp_apps: [:my_app]} =
+               with_config(%{otp_app: :my_app}, &init_config/0)
+    end
+
     test "otp_apps" do
       assert %{otp_apps: [:my_app, :my_app_web]} =
                with_config(%{otp_apps: [:my_app, :my_app_web]}, &init_config/0)
+    end
+
+    test "otp_app and otp_apps" do
+      assert %{otp_app: :my_app_web, otp_apps: [:my_app, :my_app_web]} =
+               with_config(%{otp_apps: [:my_app], otp_app: :my_app_web}, &init_config/0)
+    end
+
+    test "otp_app already in otp_apps" do
+      assert %{otp_app: :my_app, otp_apps: [:my_app, :my_app_web]} =
+               with_config(
+                 %{otp_apps: [:my_app, :my_app_web], otp_app: :my_app},
+                 &init_config/0
+               )
     end
 
     test "running_in_container" do
@@ -1046,7 +1064,20 @@ defmodule Appsignal.ConfigTest do
       assert with_env(
                %{"APPSIGNAL_OTP_APP" => "appsignal_phoenix_example"},
                &init_config/0
-             ) == default_configuration() |> Map.put(:otp_app, :appsignal_phoenix_example)
+             ) ==
+               default_configuration()
+               |> Map.put(:otp_app, :appsignal_phoenix_example)
+               |> Map.put(:otp_apps, [:appsignal_phoenix_example])
+    end
+
+    test "otp_app and otp_apps" do
+      assert with_env(
+               %{"APPSIGNAL_OTP_APPS" => "my_app", "APPSIGNAL_OTP_APP" => "my_app_web"},
+               &init_config/0
+             ) ==
+               default_configuration()
+               |> Map.put(:otp_app, :my_app_web)
+               |> Map.put(:otp_apps, [:my_app, :my_app_web])
     end
 
     test "otp_apps" do
