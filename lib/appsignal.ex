@@ -31,9 +31,9 @@ defmodule Appsignal do
     configure_integrations()
 
     # The reloader stops last, after the OpenTelemetry branches it restarts,
-    # and those stop after the processes that end spans. The keeper stops
-    # before the branches it keeps, so it only sees a branch stop when it
-    # fails. Finch stops after the check-in scheduler, which sends the
+    # and those stop after the processes that end spans and log lines. The
+    # keeper stops before the branches it keeps, so it only sees a branch stop
+    # when it fails. Finch stops after the check-in scheduler, which sends the
     # check-ins it holds as it stops.
     children =
       [Appsignal.Reloader] ++

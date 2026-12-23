@@ -25,5 +25,12 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
         )
       end
     end
+
+    @doc "The log export requests received so far, oldest first."
+    def log_exports do
+      for %{method: "POST", path: "/v1/logs", body: body} <- HTTPServer.requests() do
+        :opentelemetry_exporter_logs_service_pb.decode_msg(body, :export_logs_service_request)
+      end
+    end
   end
 end
