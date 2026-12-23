@@ -19,7 +19,7 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       :ok
     end
 
-    test "boots in collector mode and sends its spans and metrics as it stops", %{path: path} do
+    test "boots in collector mode and sends its spans, metrics and logs on stop", %{path: path} do
       {port, output} = Release.start(path, %{"APPSIGNAL_COLLECTOR_ENDPOINT" => HTTPServer.url()})
       assert output =~ "mode: collector"
       assert output =~ "sdk: running"
@@ -47,6 +47,8 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       assert resource(metric_exports) == resource(span_exports)
       assert %{"release_counter" => counter} = Map.new(metrics(metric_exports))
       assert points(counter) == [{1, %{}}]
+
+      assert [%{body: %{value: {:string_value, "release line"}}}] = logs(log_exports())
     end
   end
 end

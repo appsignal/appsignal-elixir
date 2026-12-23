@@ -61,6 +61,28 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
       end
 
       refute Enum.any?(Map.keys(metrics), &String.starts_with?(&1, "caf"))
+
+      log_exports = log_exports()
+      assert resource(log_exports)["appsignal.config.name"] == {:string_value, @replaced}
+
+      records =
+        Map.new(logs(log_exports), fn %{body: %{value: {:string_value, body}}} = record ->
+          {body, attributes(record)}
+        end)
+
+      assert %{
+               "appsignal.group" => @replaced,
+               @replaced => @replaced,
+               "nested" => %{
+                 values: [%{key: @replaced, value: %{value: {:string_value, @replaced}}}]
+               }
+             } = records[@replaced]
+
+      if Version.match?(System.version(), ">= 1.15.0") do
+        assert %{"appsignal.group" => @replaced} = records["handler " <> @replaced]
+
+        assert %{"appsignal.group" => @replaced} = records["handler iodata " <> @replaced]
+      end
     end
   end
 end

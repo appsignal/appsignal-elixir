@@ -1,9 +1,10 @@
 defmodule AppsignalReleaseApp do
   @moduledoc """
   Once the release has booted, ends a span started through the OpenTelemetry
-  API and adds to a counter through the OpenTelemetry metrics API when
-  AppSignal sends its data to a collector, and prints the mode AppSignal chose
-  and whether the OpenTelemetry SDK runs.
+  API, adds to a counter through the OpenTelemetry metrics API and logs a line
+  through AppSignal's logger functions when AppSignal sends its data to a
+  collector, and prints the mode AppSignal chose and whether the OpenTelemetry
+  SDK runs.
   """
 
   use Application
@@ -49,5 +50,7 @@ defmodule AppsignalReleaseApp do
     meter = :otel_meter_provider.get_meter(scope)
     :otel_meter.create_counter(meter, :release_counter, %{})
     :otel_counter.add(:otel_ctx.get_current(), meter, :release_counter, 1, %{})
+
+    Appsignal.Logger.info("release", "release line")
   end
 end

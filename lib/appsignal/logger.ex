@@ -94,6 +94,6 @@ defmodule Appsignal.Logger do
 
   @spec log(log_level(), String.t(), String.t(), %{}, format()) :: :ok
   def log(log_level, group, message, metadata, format \\ :autodetect) do
-    Appsignal.Logs.Extension.log(log_level, group, message, metadata, format)
+    Appsignal.Logs.backend().log(log_level, group, message, metadata, format)
   end
 end
