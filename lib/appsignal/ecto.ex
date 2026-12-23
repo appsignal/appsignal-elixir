@@ -113,7 +113,7 @@ defmodule Appsignal.Ecto do
     otp_apps =
       :appsignal
       |> Application.get_env(:config, %{})
-      |> Map.get(:otp_app, nil)
+      |> Map.get(:otp_apps)
       |> List.wrap()
 
     otp_apps

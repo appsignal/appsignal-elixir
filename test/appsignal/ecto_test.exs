@@ -45,7 +45,7 @@ defmodule Appsignal.EctoTest do
     end)
 
     with_config(
-      %{otp_app: [:appsignal_test_shop, :appsignal_test_shop_web], ecto_repos: nil},
+      %{otp_apps: [:appsignal_test_shop, :appsignal_test_shop_web], ecto_repos: nil},
       &Ecto.attach/0
     )
 
@@ -74,11 +74,31 @@ defmodule Appsignal.EctoTest do
     apps = [:appsignal_test_shop, :appsignal_test_shop_web]
 
     for otp_apps <- [apps, Enum.reverse(apps)] do
-      with_config(%{otp_app: otp_apps, ecto_repos: nil}, &Ecto.attach/0)
+      with_config(%{otp_apps: otp_apps, ecto_repos: nil}, &Ecto.attach/0)
 
       assert attached?([:shop_db, :query])
       refute attached?([:shop_web_db, :query])
     end
+  end
+
+  test "attach/0 reads the telemetry prefix of a repo in ecto_repos from the OTP app that sets it" do
+    on_exit(&Ecto.attach/0)
+
+    Application.put_env(:appsignal_test_shop, Appsignal.Test.ShopRepo,
+      telemetry_prefix: [:shop_db]
+    )
+
+    on_exit(fn -> Application.delete_env(:appsignal_test_shop, Appsignal.Test.ShopRepo) end)
+
+    with_config(
+      %{
+        otp_apps: [:appsignal_test_shop_web, :appsignal_test_shop],
+        ecto_repos: [Appsignal.Test.ShopRepo]
+      },
+      &Ecto.attach/0
+    )
+
+    assert attached?([:shop_db, :query])
   end
 
   test "attach/0 detaches from the repos no longer in the configuration" do
