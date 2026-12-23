@@ -49,6 +49,7 @@ Environment variables are parsed based on their expected type:
 - **Booleans** - Parsed as `true` or `false`: `APPSIGNAL_ACTIVE`, `APPSIGNAL_DEBUG`
 - **Atoms** - Converted to atoms: `APPSIGNAL_APP_ENV`, `APPSIGNAL_OTP_APP`
 - **String lists** - Split on commas: `APPSIGNAL_FILTER_PARAMETERS`, `APPSIGNAL_IGNORE_ACTIONS`
+- **Atom lists** - Split on commas, each entry trimmed, empty entries dropped, converted to atoms: `APPSIGNAL_OTP_APPS`
 - **Floats** - Parsed as floats: `APPSIGNAL_CPU_COUNT`
 
 ## Configuration Overrides
