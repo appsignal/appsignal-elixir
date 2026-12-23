@@ -60,13 +60,21 @@ defmodule Appsignal.Config do
       env: load_from_environment()
     }
 
-    sources = Map.put(sources, :override, determine_overrides(merge_sources(sources)))
+    user_config = merge_sources(sources)
+    sources = Map.put(sources, :override, determine_overrides(user_config))
     config = merge_sources(sources)
 
     Application.put_env(:appsignal, :config_sources, sources)
     Application.put_env(:appsignal, :config, config)
 
     warn_about_invalid_float_environment()
+
+    if !is_nil(user_config[:skip_session_data]) do
+      Appsignal.IntegrationLogger.warn(
+        "'skip_session_data' is deprecated, please use 'send_session_data' instead",
+        stderr: true
+      )
+    end
 
     if !empty?(config[:working_dir_path]) do
       Appsignal.IntegrationLogger.warn(
@@ -115,12 +123,6 @@ defmodule Appsignal.Config do
   end
 
   defp skip_session_data_backwards_compatibility(config, skip_session_data) do
-    IO.warn(
-      "appsignal: Deprecation warning: The `skip_session_data` config option is " <>
-        "deprecated. Please use `send_session_data` instead.",
-      []
-    )
-
     if Map.has_key?(config, :send_session_data) do
       %{}
     else
