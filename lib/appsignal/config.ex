@@ -93,6 +93,7 @@ defmodule Appsignal.Config do
   defp determine_overrides(config) do
     %{}
     |> Map.merge(skip_session_data_backwards_compatibility(config, config[:skip_session_data]))
+    |> Map.merge(otp_app_backwards_compatibility(config, config[:otp_app]))
     |> Map.merge(:persistent_term.get(@overrides, %{}))
   end
 
@@ -126,6 +127,12 @@ defmodule Appsignal.Config do
     else
       %{:send_session_data => !skip_session_data}
     end
+  end
+
+  defp otp_app_backwards_compatibility(_config, nil), do: %{}
+
+  defp otp_app_backwards_compatibility(config, otp_app) do
+    %{otp_apps: Enum.uniq(List.wrap(config[:otp_apps]) ++ List.wrap(otp_app))}
   end
 
   @doc """
