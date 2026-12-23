@@ -49,6 +49,7 @@ Environment variables are parsed based on their expected type:
 - **Booleans** - Parsed as `true` or `false`: `APPSIGNAL_ACTIVE`, `APPSIGNAL_DEBUG`
 - **Atoms** - Converted to atoms: `APPSIGNAL_APP_ENV`, `APPSIGNAL_OTP_APP`
 - **String lists** - Split on commas: `APPSIGNAL_FILTER_PARAMETERS`, `APPSIGNAL_IGNORE_ACTIONS`
+- **Atom lists** - Split on commas, each entry trimmed, empty entries dropped, converted to atoms: `APPSIGNAL_OTP_APPS`
 - **Floats** - Parsed as floats: `APPSIGNAL_CPU_COUNT`
 
 ## Configuration Overrides
@@ -64,6 +65,13 @@ The system handles both for backwards compatibility.
 - If only `skip_session_data` is set, `send_session_data` is derived from it
 - If both are set, `send_session_data` takes precedence
 - A deprecation warning is shown if `skip_session_data` is used
+
+### Backwards Compatibility: `otp_app`
+
+The `otp_app` option was deprecated in favor of `otp_apps`. It keeps working.
+
+- If `otp_app` is set, it is appended to `otp_apps`, without duplicates
+- `otp_app` itself is kept as it was set
 
 ## Validation
 
