@@ -54,15 +54,15 @@ defmodule Appsignal.ConfigTest do
     test "does not warn about skip_session_data when it is not configured" do
       Config.initialize()
 
-      assert capture_io(:stderr, &Config.initialize/0) == ""
+      refute capture_integration_log(&Config.initialize/0) =~ "skip_session_data"
     end
 
     test "warns about skip_session_data when it is configured" do
       with_config(%{skip_session_data: true}, fn ->
-        capture_io(:stderr, &Config.initialize/0)
+        Config.initialize()
 
-        assert capture_io(:stderr, &Config.initialize/0) =~
-                 "Deprecation warning: The `skip_session_data` config option is deprecated."
+        assert capture_integration_log(&Config.initialize/0) =~
+                 "'skip_session_data' is deprecated"
       end)
     end
 
@@ -790,8 +790,8 @@ defmodule Appsignal.ConfigTest do
     test "skip_session_data" do
       config = %{skip_session_data: true}
 
-      output =
-        capture_io(:stderr, fn ->
+      log =
+        capture_integration_log(fn ->
           assert %{skip_session_data: true, send_session_data: false} =
                    with_config(config, &init_config/0)
         end)
@@ -804,7 +804,7 @@ defmodule Appsignal.ConfigTest do
                end
              ) == %{send_session_data: false}
 
-      assert output =~ "Deprecation warning: The `skip_session_data` config option is deprecated."
+      assert log =~ "'skip_session_data' is deprecated"
     end
 
     test "statsd_port" do
@@ -1237,8 +1237,8 @@ defmodule Appsignal.ConfigTest do
     end
 
     test "skip_session_data" do
-      output =
-        capture_io(:stderr, fn ->
+      log =
+        capture_integration_log(fn ->
           assert with_env(
                    %{"APPSIGNAL_SKIP_SESSION_DATA" => "true"},
                    &init_config/0
@@ -1256,7 +1256,7 @@ defmodule Appsignal.ConfigTest do
                  ) == %{send_session_data: false}
         end)
 
-      assert output =~ "Deprecation warning: The `skip_session_data` config option is deprecated."
+      assert log =~ "'skip_session_data' is deprecated"
     end
 
     test "statsd_port" do
