@@ -1,6 +1,4 @@
 defmodule Appsignal.Tesla do
-  require Logger
-
   @tracer Application.compile_env(:appsignal, :appsignal_tracer, Appsignal.Tracer)
   @span Application.compile_env(:appsignal, :appsignal_span, Appsignal.Span)
 
@@ -23,7 +21,9 @@ defmodule Appsignal.Tesla do
           :ok
 
         {_, {:error, _} = error} ->
-          Logger.warning("Appsignal.Tesla not attached to #{inspect(event)}: #{inspect(error)}")
+          Appsignal.IntegrationLogger.warn(
+            "Appsignal.Tesla not attached to #{inspect(event)}: #{inspect(error)}"
+          )
 
           error
       end
