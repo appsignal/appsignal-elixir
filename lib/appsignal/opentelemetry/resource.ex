@@ -59,7 +59,6 @@ defmodule Appsignal.OpenTelemetry.Resource do
       {"appsignal.config.push_api_key", string(config[:push_api_key])},
       {"appsignal.config.revision", string(config[:revision]) || revision() || "unknown"},
       {"appsignal.config.app_path", app_path()},
-      {"appsignal.config.otp_app", otp_app(config[:otp_app])},
       {"appsignal.config.otp_apps", otp_apps(config[:otp_apps])},
       {"appsignal.config.platform", platform()},
       {"appsignal.config.language_integration", "elixir-#{@version}"},

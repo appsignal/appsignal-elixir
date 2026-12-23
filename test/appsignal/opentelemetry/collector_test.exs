@@ -132,7 +132,6 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
                  {:string_value, "00000000-0000-0000-0000-000000000000"},
                "appsignal.config.revision" => {:string_value, "03bd9e"},
                "appsignal.config.app_path" => {:string_value, File.cwd!()},
-               "appsignal.config.otp_app" => {:string_value, "appsignal_test_app"},
                "appsignal.config.otp_apps" =>
                  {:array_value,
                   [
@@ -386,22 +385,17 @@ if Appsignal.Dependencies.present?(:appsignal_opentelemetry) and
              }
     end
 
-    test "sends only the OTP app names it can read from otp_app and otp_apps" do
+    test "sends only the OTP app names it can read from otp_apps" do
       start(%{
         collector_endpoint: HTTPServer.url(""),
         push_api_key: "key",
-        otp_app: [:appsignal_test_app, :appsignal_test_app_web],
         otp_apps: [:appsignal_test_app, nil, "", {:appsignal_test_app_web}, :appsignal_test_app]
       })
 
       export_span("exported span")
       stop_sdk()
 
-      resource = resource(span_exports())
-
-      refute Map.has_key?(resource, "appsignal.config.otp_app")
-
-      assert resource["appsignal.config.otp_apps"] ==
+      assert resource(span_exports())["appsignal.config.otp_apps"] ==
                {:array_value, [{:string_value, "appsignal_test_app"}]}
     end
 
