@@ -15,11 +15,14 @@ defmodule FakeHTTPoisonBase do
 
   defmacro __using__(_opts) do
     quote do
-      def request(_method, _url, _body \\ "", _headers \\ [], _options \\ []) do
+      def process_request_url(url), do: url
+      defoverridable process_request_url: 1
+
+      def request(_method, url, _body \\ "", _headers \\ [], _options \\ []) do
         if FakeHTTPoisonBase.should_raise?() do
           raise RuntimeError, "Simulated HTTP error"
         else
-          {:ok, :fake_response}
+          {:ok, %{request_url: process_request_url(url)}}
         end
       end
 
