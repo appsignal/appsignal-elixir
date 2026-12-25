@@ -256,21 +256,13 @@ defmodule Mix.Appsignal.Helper do
   end
 
   defp download_conn_opts do
-    default_cacert_file_path = priv_path("cacert.pem")
-
     cacert_file =
-      case check_cacert_access(default_cacert_file_path) do
-        :ok ->
-          default_cacert_file_path
+      case System.get_env("APPSIGNAL_CA_FILE_PATH") do
+        path when is_binary(path) and path != "" ->
+          path
 
-        {:error, message} ->
-          Logger.warning(
-            "The cacert file path: #{default_cacert_file_path} is not accessible. " <>
-              "Reason: #{inspect(message)}. " <>
-              "Using system defaults instead."
-          )
-
-          :certifi.cacertfile()
+        _ ->
+          default_download_cacert_file()
       end
 
     transport_opts =
@@ -296,6 +288,24 @@ defmodule Mix.Appsignal.Helper do
     scheme = if uri.scheme == "https", do: :https, else: :http
     port = uri.port || if scheme == :https, do: 443, else: 80
     {scheme, uri.host, port, []}
+  end
+
+  defp default_download_cacert_file do
+    default_cacert_file_path = priv_path("cacert.pem")
+
+    case check_cacert_access(default_cacert_file_path) do
+      :ok ->
+        default_cacert_file_path
+
+      {:error, message} ->
+        Logger.warning(
+          "The cacert file path: #{default_cacert_file_path} is not accessible. " <>
+            "Reason: #{inspect(message)}. " <>
+            "Using system defaults instead."
+        )
+
+        :certifi.cacertfile()
+    end
   end
 
   defp check_cacert_access(cacert_path) do
