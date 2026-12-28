@@ -55,7 +55,7 @@ defmodule Appsignal.Error.Backend do
   defp handle_report(%{crash_reason: {reason, stacktrace}} = report) do
     pid = report_pid(report)
 
-    unless :cowboy in report_domains(report) do
+    unless Enum.any?([:cowboy, :bandit], &(&1 in report_domains(report))) do
       pid
       |> @tracer.lookup()
       |> do_handle_report(pid, reason, stacktrace)
