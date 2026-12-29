@@ -187,6 +187,47 @@ defmodule Appsignal.TeslaTest do
     end
   end
 
+  describe "Tesla request with a nested Finch request" do
+    setup do
+      start_supervised!(Test.Nif)
+      start_supervised!(Test.Tracer)
+      start_supervised!(Test.Span)
+      start_supervised!(Test.Monitor)
+
+      Appsignal.Tracer.create_span("http_request")
+
+      :telemetry.execute([:tesla, :request, :start], %{}, %{env: env("https://example.com")})
+
+      :telemetry.execute(
+        [:finch, :request, :start],
+        %{},
+        %{
+          name: TeslaFinchTest,
+          request: %{
+            method: "GET",
+            scheme: :https,
+            path: "/",
+            query: "",
+            host: "example.com",
+            port: 443
+          }
+        }
+      )
+      :telemetry.execute(
+        [:finch, :request, :stop],
+        %{},
+        %{name: TeslaFinchTest, request: %{}}
+      )
+
+      :ok
+    end
+
+    test "does not create a second Finch span" do
+      assert {:ok, [{"http_request", %Span{}}]} = Test.Tracer.get(:create_span)
+      assert Test.Tracer.get(:close_span) == :error
+    end
+  end
+
   describe "tesla_request_start/4, with the PathParams middleware" do
     setup do
       start_supervised!(Test.Nif)
