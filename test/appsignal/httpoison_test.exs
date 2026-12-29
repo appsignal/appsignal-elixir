@@ -19,7 +19,7 @@ defmodule Appsignal.HTTPoisonTest do
     end
 
     test "returns the underlying response", %{result: result} do
-      assert result == {:ok, :fake_response}
+      assert {:ok, %{request_url: _}} = result
     end
   end
 
@@ -53,7 +53,30 @@ defmodule Appsignal.HTTPoisonTest do
     end
 
     test "returns the underlying response", %{result: result} do
-      assert result == {:ok, :fake_response}
+      assert {:ok, %{request_url: _}} = result
+    end
+  end
+
+  describe "request/5, with a custom processed URL" do
+    defmodule CustomURLHTTPoison do
+      use Appsignal.HTTPoison.Base
+
+      def process_request_url(url), do: "http://localhost:4000" <> url
+    end
+
+    setup do
+      start_supervised!(Test.Nif)
+      start_supervised!(Test.Tracer)
+      start_supervised!(Test.Span)
+      start_supervised!(Test.Monitor)
+
+      Appsignal.Tracer.create_span("http_request")
+      CustomURLHTTPoison.request(:get, "/users")
+      :ok
+    end
+
+    test "names the span after the processed URL" do
+      assert {:ok, [{%Span{}, "GET http://localhost:4000"}]} = Test.Span.get(:set_name)
     end
   end
 
@@ -79,6 +102,10 @@ defmodule Appsignal.HTTPoisonTest do
 
     test "closes the span" do
       assert {:ok, [{%Span{}}]} = Test.Tracer.get(:close_span)
+    end
+
+    test "keeps a fallback span name" do
+      assert {:ok, [{%Span{}, "GET https://example.com"}]} = Test.Span.get(:set_name)
     end
   end
 
