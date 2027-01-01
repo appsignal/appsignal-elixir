@@ -123,7 +123,7 @@ This test runs `spans.exs`, which is a script that calls most functions in the N
 When making changes to the project that require a release, [add a
 changeset](https://github.com/appsignal/mono/#changeset-add) that will be used
 to update the generated `CHANGELOG.md` file upon
-[release](#publishing-new-version).
+[release](#publishing-new-versions).
 
 ```shell
 mono changeset add
